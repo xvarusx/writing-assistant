@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Local Writing Assistant",
+  "version": "0.1.0",
+  "description": "Privacy-first local AI writing assistant powered by Ollama",
+  "permissions": [
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:11434/*",
+    "http://localhost:11434/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content/content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Local Writing Assistant"
+  },
+  "options_page": "options.html"
+}
