@@ -61,7 +61,7 @@ ollama serve
 
 **Development mode:**
 ```bash
-git clone https://github.com/oussemaharrbi/writing-assistant.git
+git clone https://github.com/xvarusx/writing-assistant.git
 cd writing-assistant
 pnpm install
 pnpm build
@@ -206,7 +206,7 @@ src/
 - [ ] Chrome Web Store publication
 - [ ] Per-site model selection
 - [ ] Custom prompt templates
-- [ ] Translation support (currently stubbed)
+- [X] Translation support (FR ↔ EN via suggestion icon)
 - [ ] Keyboard shortcut customization
 - [ ] Firefox port (MV3)
 
@@ -217,5 +217,5 @@ MIT — see [LICENSE](LICENSE)
 ## Links
 
 - **Website:** https://oussemaharrbi.tn
-- **Issues:** https://github.com/oussemaharrbi/writing-assistant/issues
+- **Issues:** https://github.com/xvarusx/writing-assistant/issues
 - **Ollama:** https://ollama.com

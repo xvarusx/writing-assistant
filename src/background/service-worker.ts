@@ -24,18 +24,32 @@ export interface ServiceWorkerDependencies {
  * a single global map keyed by `requestId` made independent requests abort each
  * other.
  */
-function requestKey(sender: chrome.runtime.MessageSender | undefined, requestId: number): string {
+function senderScope(sender: chrome.runtime.MessageSender | undefined): string {
   if (!sender) {
-    return `unknown:${String(requestId)}`;
+    return 'unknown';
   }
   if (sender.documentId) {
-    return `doc:${sender.documentId}:${String(requestId)}`;
+    return `doc:${sender.documentId}`;
   }
   const tabId = sender.tab?.id;
   if (tabId !== undefined) {
-    return `tab:${String(tabId)}:${String(sender.frameId ?? 0)}:${String(requestId)}`;
+    return `tab:${String(tabId)}:${String(sender.frameId ?? 0)}`;
   }
-  return sender.url ? `url:${sender.url}:${String(requestId)}` : `extension:${String(requestId)}`;
+  return sender.url ? `url:${sender.url}` : 'extension';
+}
+
+/**
+ * Builds the abort map key for a request. The operation kind is part of the key
+ * so that parallel requests sharing one `requestId` (translation + improvement)
+ * do not abort each other.
+ */
+function requestKey(
+  sender: chrome.runtime.MessageSender | undefined,
+  requestId: number,
+  kind?: string,
+): string {
+  const base = `${senderScope(sender)}:${String(requestId)}`;
+  return kind ? `${base}:${kind}` : base;
 }
 
 function buildClientConfig(
@@ -121,7 +135,7 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
           }
           const client = deps.createClient(buildClientConfig(settings, overrides));
 
-          const key = requestKey(sender, message.requestId);
+          const key = requestKey(sender, message.requestId, 'correct');
           const previous = activeRequests.get(key);
           if (previous) {
             previous.abort();
@@ -161,7 +175,7 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
             ),
           );
 
-          const key = requestKey(sender, message.requestId);
+          const key = requestKey(sender, message.requestId, 'transform');
           const previous = activeRequests.get(key);
           if (previous) {
             previous.abort();
@@ -189,16 +203,83 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
           }
         }
 
+        case 'TRANSLATE_TEXT': {
+          const settings = await deps.getSettings();
+          const client = deps.createClient(buildClientConfig(settings));
+
+          const key = requestKey(sender, message.requestId, 'translate');
+          const previous = activeRequests.get(key);
+          if (previous) {
+            previous.abort();
+          }
+
+          const controller = new AbortController();
+          activeRequests.set(key, controller);
+
+          try {
+            const result = await runExclusive(() =>
+              client.translateText({
+                requestId: message.requestId,
+                text: message.text,
+                sourceLanguage: message.sourceLanguage,
+                targetLanguage: message.targetLanguage,
+                signal: controller.signal,
+                ...(message.model !== undefined ? { model: message.model } : {}),
+              }),
+            );
+            return { ok: true, data: result };
+          } finally {
+            if (activeRequests.get(key) === controller) {
+              activeRequests.delete(key);
+            }
+          }
+        }
+
+        case 'IMPROVE_TEXT': {
+          const settings = await deps.getSettings();
+          const client = deps.createClient(buildClientConfig(settings));
+
+          const key = requestKey(sender, message.requestId, 'improve');
+          const previous = activeRequests.get(key);
+          if (previous) {
+            previous.abort();
+          }
+
+          const controller = new AbortController();
+          activeRequests.set(key, controller);
+
+          try {
+            const result = await runExclusive(() =>
+              client.improveText({
+                requestId: message.requestId,
+                text: message.text,
+                language: message.language,
+                signal: controller.signal,
+                ...(message.model !== undefined ? { model: message.model } : {}),
+              }),
+            );
+            return { ok: true, data: result };
+          } finally {
+            if (activeRequests.get(key) === controller) {
+              activeRequests.delete(key);
+            }
+          }
+        }
+
         case 'ABORT_REQUEST':
         case 'CANCEL_REQUEST': {
-          const key = requestKey(sender, message.requestId);
-          const controller = activeRequests.get(key);
-          if (!controller) {
-            return { ok: true, data: { cancelled: false } };
+          // One requestId may back several parallel operations (e.g. translation
+          // + improvement), so cancel every kind registered under it.
+          const prefix = `${requestKey(sender, message.requestId)}:`;
+          let cancelled = false;
+          for (const [key, controller] of activeRequests) {
+            if (key.startsWith(prefix)) {
+              controller.abort();
+              activeRequests.delete(key);
+              cancelled = true;
+            }
           }
-          controller.abort();
-          activeRequests.delete(key);
-          return { ok: true, data: { cancelled: true } };
+          return { ok: true, data: { cancelled } };
         }
 
         case 'GET_SETTINGS': {
@@ -224,7 +305,7 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
           const settings = await deps.getSettings();
           const client = deps.createClient(buildClientConfig(settings));
 
-          const key = requestKey(sender, message.requestId);
+          const key = requestKey(sender, message.requestId, 'email');
           const previous = activeRequests.get(key);
           if (previous) {
             previous.abort();

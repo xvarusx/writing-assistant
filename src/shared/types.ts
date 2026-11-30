@@ -141,3 +141,39 @@ export interface CorrectionResult {
   requestId?: number;
   durationMs?: number;
 }
+
+export interface TranslationInput {
+  requestId: number;
+  text: string;
+  sourceLanguage: 'en' | 'fr';
+  targetLanguage: 'en' | 'fr';
+  model?: string;
+  signal?: AbortSignal;
+}
+
+export interface ImprovementInput {
+  requestId: number;
+  text: string;
+  language: 'en' | 'fr';
+  model?: string;
+  signal?: AbortSignal;
+}
+
+export interface TranslateResponse {
+  requestId: number;
+  originalText: string;
+  translatedText: string;
+  sourceLanguage: 'en' | 'fr';
+  targetLanguage: 'en' | 'fr';
+  model: string;
+  durationMs?: number;
+}
+
+export interface ImproveResponse {
+  requestId: number;
+  originalText: string;
+  improvedText: string;
+  language: 'en' | 'fr';
+  model: string;
+  durationMs?: number;
+}

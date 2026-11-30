@@ -10,6 +10,8 @@ import type {
   ExtensionSettings,
   SerializedError,
   TransformationResult,
+  TranslateResponse,
+  ImproveResponse,
 } from './types.ts';
 
 export type { TransformAction, TransformationResult } from './types.ts';
@@ -25,6 +27,8 @@ export type PingResponse = ExtensionResponse<{ alive: true }>;
 export type CheckConnectionResponse = ExtensionResponse<ConnectionStatus>;
 export type CorrectTextResponse = ExtensionResponse<CorrectionResult>;
 export type TransformTextResponse = ExtensionResponse<TransformationResult>;
+export type TranslateTextResponse = ExtensionResponse<TranslateResponse>;
+export type ImproveTextResponse = ExtensionResponse<ImproveResponse>;
 export type CancelRequestResponse = ExtensionResponse<{ cancelled: boolean }>;
 export type GetSettingsResponse = ExtensionResponse<ExtensionSettings>;
 export type UpdateSettingsResponse = ExtensionResponse<ExtensionSettings>;
@@ -56,6 +60,10 @@ function hasValidCommonFields(value: Record<string, unknown>): boolean {
     typeof value['text'] === 'string' &&
     isOptionalString(value['model'])
   );
+}
+
+function isValidLanguage(value: unknown): value is 'en' | 'fr' {
+  return value === 'en' || value === 'fr';
 }
 
 /**
@@ -104,6 +112,20 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
         typeof value['tone'] === 'string' &&
         EMAIL_TONES.has(value['tone']) &&
         (value['language'] === undefined || isSupportedLanguage(value['language']))
+      );
+
+    case 'TRANSLATE_TEXT':
+      return (
+        hasValidCommonFields(value) &&
+        isValidLanguage(value['sourceLanguage']) &&
+        isValidLanguage(value['targetLanguage']) &&
+        value['sourceLanguage'] !== value['targetLanguage']
+      );
+
+    case 'IMPROVE_TEXT':
+      return (
+        hasValidCommonFields(value) &&
+        isValidLanguage(value['language'])
       );
 
     case 'INSERT_EMAIL_DRAFT':

@@ -21,6 +21,15 @@ export interface SuggestionUIOptions {
     originalText: string,
     transformedText: string,
   ) => void;
+  // New callbacks for translation/improvement suggestions
+  onReplaceTranslation?: (element: EditableFieldElement, text: string) => void;
+  onCopyTranslation?: (text: string) => void;
+  onRegenerateTranslation?: (element: EditableFieldElement) => void;
+  onReplaceImprovement?: (element: EditableFieldElement, text: string) => void;
+  onCopyImprovement?: (text: string) => void;
+  onRegenerateImprovement?: (element: EditableFieldElement) => void;
+  onRetrySuggestions?: (element: EditableFieldElement) => void;
+  onDismiss?: (element: EditableFieldElement) => void;
 }
 
 export class SuggestionUI {
@@ -39,6 +48,28 @@ export class SuggestionUI {
   private isPopoverOpen = false;
   private isMenuOpen = false;
   private listenersAttached = false;
+
+  // New state for translation/improvement suggestions
+  private currentTranslation: {
+    originalText: string;
+    translatedText: string;
+    sourceLanguage: 'en' | 'fr';
+    targetLanguage: 'en' | 'fr';
+    status: 'loading' | 'complete' | 'error';
+  } | null = null;
+
+  private currentImprovement: {
+    originalText: string;
+    improvedText: string;
+    language: 'en' | 'fr';
+    status: 'loading' | 'complete' | 'error';
+  } | null = null;
+
+  /** Plain informational message shown inside the popover (empty field, text too long). */
+  private notice: string | null = null;
+  private moreActionsOpen = false;
+
+  private panelFocused = false;
 
   constructor(options: SuggestionUIOptions) {
     this.options = options;
@@ -153,6 +184,223 @@ export class SuggestionUI {
     this.render();
   }
 
+  /** Show loading state for both translation and improvement suggestions. */
+  showSuggestionsLoading(
+    element: EditableFieldElement,
+    types: { translation: boolean; improvement: boolean },
+  ): void {
+    this.activeElement = element;
+    this.currentStatus = 'loading';
+    this.currentError = null;
+    this.currentSuggestion = null;
+    this.currentTransformation = null;
+    this.currentTranslation = types.translation
+      ? { originalText: '', translatedText: '', sourceLanguage: 'en', targetLanguage: 'fr', status: 'loading' }
+      : null;
+    this.currentImprovement = types.improvement
+      ? { originalText: '', improvedText: '', language: 'en', status: 'loading' }
+      : null;
+    this.notice = null;
+    this.moreActionsOpen = false;
+    this.undoVisible = false;
+    this.isPopoverOpen = true;
+    this.isMenuOpen = false;
+    this.ensureMounted();
+    this.updatePosition();
+    this.render();
+  }
+
+  /** Show empty state (no text in field). */
+  showEmpty(element: EditableFieldElement): void {
+    this.activeElement = element;
+    this.currentStatus = 'idle';
+    this.currentError = null;
+    this.currentSuggestion = null;
+    this.currentTransformation = null;
+    this.currentTranslation = null;
+    this.currentImprovement = null;
+    this.notice = 'Type something first, then click the icon again.';
+    this.undoVisible = false;
+    this.isPopoverOpen = true;
+    this.isMenuOpen = false;
+    this.ensureMounted();
+    this.updatePosition();
+    this.render();
+  }
+
+  /** Show length limit state (text too long). */
+  showLengthLimit(element: EditableFieldElement): void {
+    this.activeElement = element;
+    this.currentStatus = 'idle';
+    this.currentError = null;
+    this.currentSuggestion = null;
+    this.currentTransformation = null;
+    this.currentTranslation = null;
+    this.currentImprovement = null;
+    this.notice = 'This text is too long. Select a portion of it and try again.';
+    this.undoVisible = false;
+    this.isPopoverOpen = true;
+    this.isMenuOpen = false;
+    this.ensureMounted();
+    this.updatePosition();
+    this.render();
+  }
+
+  /** Show both translation and improvement suggestions. */
+  showSuggestions(
+    element: EditableFieldElement,
+    suggestions: {
+      translation: {
+        originalText: string;
+        translatedText: string;
+        sourceLanguage: 'en' | 'fr';
+        targetLanguage: 'en' | 'fr';
+      };
+      improvement: {
+        originalText: string;
+        improvedText: string;
+        language: 'en' | 'fr';
+      };
+    },
+  ): void {
+    this.activeElement = element;
+    this.currentStatus = 'idle';
+    this.currentError = null;
+    this.currentSuggestion = null;
+    this.currentTransformation = null;
+    this.currentTranslation = {
+      originalText: suggestions.translation.originalText,
+      translatedText: suggestions.translation.translatedText,
+      sourceLanguage: suggestions.translation.sourceLanguage,
+      targetLanguage: suggestions.translation.targetLanguage,
+      status: 'complete',
+    };
+    this.currentImprovement = {
+      originalText: suggestions.improvement.originalText,
+      improvedText: suggestions.improvement.improvedText,
+      language: suggestions.improvement.language,
+      status: 'complete',
+    };
+    this.notice = null;
+    this.moreActionsOpen = false;
+    this.undoVisible = false;
+    this.isPopoverOpen = true;
+    this.isMenuOpen = false;
+    this.ensureMounted();
+    this.updatePosition();
+    this.render();
+  }
+
+  /** Check if the panel or icon is currently focused. */
+  isPanelFocused(): boolean {
+    return this.panelFocused;
+  }
+
+  /** Whether the suggestion panel is currently open. */
+  isOpen(): boolean {
+    return this.isPopoverOpen;
+  }
+
+  /**
+   * Dismisses the panel without touching the field, keeping the suggestion icon
+   * available so the user can reopen it.
+   */
+  dismiss(): void {
+    const element = this.activeElement;
+    this.clear();
+    if (element && this.options.onDismiss) {
+      this.options.onDismiss(element);
+    }
+  }
+
+  /** Show a loading state for the translation suggestion only. */
+  showTranslationLoading(element: EditableFieldElement): void {
+    this.activeElement = element;
+    this.currentStatus = 'idle';
+    this.currentError = null;
+    this.currentSuggestion = null;
+    this.currentTransformation = null;
+    this.currentTranslation = {
+      originalText: '',
+      translatedText: '',
+      sourceLanguage: 'en',
+      targetLanguage: 'fr',
+      status: 'loading',
+    };
+    this.notice = null;
+    this.undoVisible = false;
+    this.isPopoverOpen = true;
+    this.isMenuOpen = false;
+    this.ensureMounted();
+    this.updatePosition();
+    this.render();
+  }
+
+  /** Replace the translation suggestion with a completed result. */
+  showTranslation(
+    element: EditableFieldElement,
+    translation: {
+      originalText: string;
+      translatedText: string;
+      sourceLanguage: 'en' | 'fr';
+      targetLanguage: 'en' | 'fr';
+    },
+  ): void {
+    this.activeElement = element;
+    this.currentStatus = 'idle';
+    this.currentError = null;
+    this.currentTranslation = { ...translation, status: 'complete' };
+    this.notice = null;
+    this.isPopoverOpen = true;
+    this.isMenuOpen = false;
+    this.ensureMounted();
+    this.updatePosition();
+    this.render();
+  }
+
+  /** Show a loading state for the improvement suggestion only. */
+  showImprovementLoading(element: EditableFieldElement): void {
+    this.activeElement = element;
+    this.currentStatus = 'idle';
+    this.currentError = null;
+    this.currentSuggestion = null;
+    this.currentTransformation = null;
+    this.currentImprovement = {
+      originalText: '',
+      improvedText: '',
+      language: 'en',
+      status: 'loading',
+    };
+    this.notice = null;
+    this.undoVisible = false;
+    this.isPopoverOpen = true;
+    this.isMenuOpen = false;
+    this.ensureMounted();
+    this.updatePosition();
+    this.render();
+  }
+
+  /** Replace the improvement suggestion with a completed result. */
+  showImprovement(
+    element: EditableFieldElement,
+    improvement: {
+      originalText: string;
+      improvedText: string;
+      language: 'en' | 'fr';
+    },
+  ): void {
+    this.activeElement = element;
+    this.currentStatus = 'idle';
+    this.currentError = null;
+    this.currentImprovement = { ...improvement, status: 'complete' };
+    this.notice = null;
+    this.isPopoverOpen = true;
+    this.isMenuOpen = false;
+    this.ensureMounted();
+    this.updatePosition();
+    this.render();
+  }
+
   clear(element?: EditableFieldElement): void {
     if (element && this.activeElement !== element) {
       return;
@@ -162,6 +410,10 @@ export class SuggestionUI {
     this.currentTransformation = null;
     this.currentStatus = 'idle';
     this.currentError = null;
+    this.currentTranslation = null;
+    this.currentImprovement = null;
+    this.notice = null;
+    this.moreActionsOpen = false;
     this.undoVisible = false;
     this.isPopoverOpen = false;
     this.isMenuOpen = false;
@@ -367,6 +619,8 @@ export class SuggestionUI {
     this.container.addEventListener('mousedown', (e) => {
       e.preventDefault();
     });
+    this.container.addEventListener('focusin', () => { this.panelFocused = true; });
+    this.container.addEventListener('focusout', () => { this.panelFocused = false; });
 
     this.shadow.append(style, this.container);
     document.body.appendChild(this.host);
@@ -416,7 +670,9 @@ export class SuggestionUI {
     }
     this.container.innerHTML = '';
 
-    if (this.currentStatus === 'loading') {
+    const status = this.currentStatus;
+
+    if (status === 'loading') {
       const group = document.createElement('div');
       group.className = 'lwa-pill-group';
       const pill = document.createElement('div');
@@ -431,7 +687,7 @@ export class SuggestionUI {
       return;
     }
 
-    if (this.currentStatus === 'error') {
+    if (status === 'error') {
       const group = document.createElement('div');
       group.className = 'lwa-pill-group';
       const pill = document.createElement('div');
@@ -463,7 +719,11 @@ export class SuggestionUI {
       retryBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (this.activeElement) {
-          this.options.onRetry?.(this.activeElement);
+          if (this.options.onRetrySuggestions) {
+            this.options.onRetrySuggestions(this.activeElement);
+          } else {
+            this.options.onRetry?.(this.activeElement);
+          }
         }
       });
 
@@ -472,12 +732,53 @@ export class SuggestionUI {
       dismissBtn.textContent = 'Dismiss';
       dismissBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.clear();
+        this.dismiss();
       });
 
       actions.append(dismissBtn, retryBtn);
       popover.append(msg, actions);
       this.container.append(group, popover);
+      return;
+    }
+
+    // status is 'idle' here
+    // Informational notice (empty field, text too long)
+    if (this.notice !== null && this.isPopoverOpen) {
+      const popover = document.createElement('div');
+      popover.className = 'lwa-popover';
+      const msg = document.createElement('div');
+      msg.style.padding = '12px';
+      msg.style.textAlign = 'center';
+      msg.style.color = '#64748b';
+      msg.textContent = this.notice;
+      popover.append(msg);
+      this.container.appendChild(popover);
+      return;
+    }
+
+    // Dual suggestions (translation and/or improvement) — takes priority so a
+    // completed suggestion stays visible while the other is still loading.
+    if ((this.currentTranslation || this.currentImprovement) && this.isPopoverOpen) {
+      this.renderDualSuggestions();
+      return;
+    }
+
+    // Suggestions loading state (translation/improvement) - can happen when status is idle but we're generating
+    if (this.currentTranslation?.status === 'loading' || this.currentImprovement?.status === 'loading') {
+      const group = document.createElement('div');
+      group.className = 'lwa-pill-group';
+      const pill = document.createElement('div');
+      pill.className = 'lwa-pill';
+      const spinner = document.createElement('span');
+      spinner.className = 'lwa-spinner';
+      const text = document.createElement('span');
+      const parts: string[] = [];
+      if (this.currentTranslation) parts.push('Translation');
+      if (this.currentImprovement) parts.push('Improvement');
+      text.textContent = parts.join(' & ') + '...';
+      pill.append(spinner, text);
+      group.appendChild(pill);
+      this.container.appendChild(group);
       return;
     }
 
@@ -660,6 +961,226 @@ export class SuggestionUI {
     }
   }
 
+  private renderDualSuggestions(): void {
+    const popover = document.createElement('div');
+    popover.className = 'lwa-popover';
+
+    const panelHeader = document.createElement('div');
+    panelHeader.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;';
+    const panelTitle = document.createElement('strong');
+    panelTitle.textContent = 'Suggestions';
+    panelTitle.style.fontSize = '12px';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕';
+    closeBtn.setAttribute('aria-label', 'Close suggestions');
+    closeBtn.style.cssText =
+      'background:none;border:none;cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;color:#64748b;';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.dismiss();
+    });
+    panelHeader.append(panelTitle, closeBtn);
+    popover.appendChild(panelHeader);
+
+    const langNames: Record<'en' | 'fr', string> = { en: 'English', fr: 'French' };
+    const element = this.activeElement;
+
+    if (this.currentTranslation) {
+      const trans = this.currentTranslation;
+      popover.appendChild(
+        this.renderSuggestionSection({
+          badge:
+            trans.status === 'loading'
+              ? '🌐 Translating…'
+              : `🌐 ${langNames[trans.sourceLanguage]} → ${langNames[trans.targetLanguage]}`,
+          originalText: trans.originalText,
+          resultText: trans.translatedText,
+          isLoading: trans.status === 'loading',
+          divider: this.currentImprovement !== null,
+          onReplace: (value) => {
+            if (element) {
+              this.options.onReplaceTranslation?.(element, value);
+            }
+          },
+          onCopy: (value) => {
+            this.options.onCopyTranslation?.(value);
+          },
+          onRegenerate: () => {
+            if (element) {
+              this.options.onRegenerateTranslation?.(element);
+            }
+          },
+        }),
+      );
+    }
+
+    if (this.currentImprovement) {
+      const imp = this.currentImprovement;
+      popover.appendChild(
+        this.renderSuggestionSection({
+          badge:
+            imp.status === 'loading'
+              ? '✨ Improving…'
+              : `✨ Improved (${langNames[imp.language]})`,
+          originalText: imp.originalText,
+          resultText: imp.improvedText,
+          isLoading: imp.status === 'loading',
+          divider: false,
+          onReplace: (value) => {
+            if (element) {
+              this.options.onReplaceImprovement?.(element, value);
+            }
+          },
+          onCopy: (value) => {
+            this.options.onCopyImprovement?.(value);
+          },
+          onRegenerate: () => {
+            if (element) {
+              this.options.onRegenerateImprovement?.(element);
+            }
+          },
+        }),
+      );
+    }
+
+    // "More actions": keep the existing manual transformations available.
+    const moreSection = document.createElement('div');
+    moreSection.style.marginTop = '12px';
+    moreSection.style.paddingTop = '12px';
+    moreSection.style.borderTop = '1px solid #f1f5f9';
+
+    const moreToggle = document.createElement('button');
+    moreToggle.type = 'button';
+    moreToggle.className = 'lwa-btn lwa-btn-secondary';
+    moreToggle.textContent = this.moreActionsOpen ? 'More actions ▴' : 'More actions ▾';
+    moreToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.moreActionsOpen = !this.moreActionsOpen;
+      this.render();
+    });
+    moreSection.appendChild(moreToggle);
+
+    if (this.moreActionsOpen) {
+      const transforms: Array<{ action: TransformAction; label: string }> = [
+        { action: 'make_formal', label: 'Make formal' },
+        { action: 'make_concise', label: 'Make concise' },
+        { action: 'continue_writing', label: 'Continue writing' },
+        { action: 'expand', label: 'Expand' },
+      ];
+      const moreActions = document.createElement('div');
+      moreActions.className = 'lwa-actions';
+      moreActions.style.marginTop = '8px';
+      moreActions.style.flexWrap = 'wrap';
+      for (const { action, label } of transforms) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'lwa-btn lwa-btn-secondary';
+        btn.textContent = label;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (element) {
+            this.options.onTransform?.(element, action);
+          }
+        });
+        moreActions.appendChild(btn);
+      }
+      moreSection.appendChild(moreActions);
+    }
+
+    popover.appendChild(moreSection);
+
+    if (this.container) {
+      this.container.appendChild(popover);
+    }
+  }
+
+  private renderSuggestionSection(config: {
+    badge: string;
+    originalText: string;
+    resultText: string;
+    isLoading: boolean;
+    divider: boolean;
+    onReplace: (text: string) => void;
+    onCopy: (text: string) => void;
+    onRegenerate: () => void;
+  }): HTMLElement {
+    const section = document.createElement('div');
+    if (config.divider) {
+      section.style.marginBottom = '16px';
+      section.style.paddingBottom = '16px';
+      section.style.borderBottom = '1px solid #f1f5f9';
+    }
+
+    const header = document.createElement('div');
+    header.className = 'lwa-header';
+    const badge = document.createElement('span');
+    badge.textContent = config.badge;
+    header.appendChild(badge);
+    section.appendChild(header);
+
+    if (config.isLoading) {
+      const loading = document.createElement('div');
+      loading.style.cssText =
+        'display:flex;align-items:center;gap:6px;color:#64748b;padding:8px 0;';
+      const spinner = document.createElement('span');
+      spinner.className = 'lwa-spinner';
+      const label = document.createElement('span');
+      label.textContent = 'Generating…';
+      loading.append(spinner, label);
+      section.appendChild(loading);
+      return section;
+    }
+
+    const diff = document.createElement('div');
+    diff.className = 'lwa-diff';
+
+    const original = document.createElement('div');
+    original.className = 'lwa-original';
+    original.textContent = config.originalText;
+
+    const result = document.createElement('div');
+    result.className = 'lwa-corrected';
+    result.textContent = config.resultText;
+
+    diff.append(original, result);
+    section.appendChild(diff);
+
+    const actions = document.createElement('div');
+    actions.className = 'lwa-actions';
+    actions.style.marginTop = '8px';
+
+    const replaceBtn = document.createElement('button');
+    replaceBtn.className = 'lwa-btn lwa-btn-primary';
+    replaceBtn.textContent = 'Replace';
+    replaceBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      config.onReplace(config.resultText);
+      this.clear();
+    });
+
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'lwa-btn lwa-btn-secondary';
+    copyBtn.textContent = 'Copy';
+    copyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      config.onCopy(config.resultText);
+    });
+
+    const regenBtn = document.createElement('button');
+    regenBtn.className = 'lwa-btn lwa-btn-secondary';
+    regenBtn.textContent = 'Regenerate';
+    regenBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      config.onRegenerate();
+    });
+
+    actions.append(replaceBtn, copyBtn, regenBtn);
+    section.appendChild(actions);
+    return section;
+  }
+
   private handleWindowScrollOrResize = (): void => {
     if (this.activeElement) {
       this.updatePosition();
@@ -673,7 +1194,7 @@ export class SuggestionUI {
         this.options.onReject(element);
       }
       this.options.onCancel?.(element);
-      this.clear();
+      this.dismiss();
     }
   };
 
@@ -683,7 +1204,7 @@ export class SuggestionUI {
     }
     const target = e.target as Node | null;
     if (target && !this.host.contains(target) && !this.activeElement.contains(target)) {
-      this.clear();
+      this.dismiss();
     }
   };
 }

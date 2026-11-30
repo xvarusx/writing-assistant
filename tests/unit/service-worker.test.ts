@@ -114,6 +114,57 @@ describe('createExtensionMessageProcessor', () => {
     expect(resolveFetch).toBeDefined();
   });
 
+  it('runs TRANSLATE_TEXT and IMPROVE_TEXT in parallel with one requestId without aborting each other', async () => {
+    const fetchMock = vi.fn<typeof fetch>((_url, init) => {
+      const body = typeof init?.body === 'string' ? init.body : '';
+      const isTranslation = body.includes('translatedText');
+      const content = isTranslation
+        ? JSON.stringify({ translatedText: 'Bonjour le monde' })
+        : JSON.stringify({ improvedText: 'Hello, world!' });
+      return new Promise<Response>((resolve) => {
+        setTimeout(() => {
+          resolve(
+            new Response(
+              JSON.stringify({ model: 'qwen3:4b', message: { content } }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }, 5);
+      });
+    });
+
+    const processor = createExtensionMessageProcessor({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+      createClient: (config) => new OllamaClient(config, fetchMock),
+    });
+
+    const [translation, improvement] = await Promise.all([
+      processor.processMessage(
+        {
+          type: 'TRANSLATE_TEXT',
+          requestId: 99,
+          text: 'Hello world',
+          sourceLanguage: 'en',
+          targetLanguage: 'fr',
+        },
+        undefined,
+      ),
+      processor.processMessage(
+        { type: 'IMPROVE_TEXT', requestId: 99, text: 'Hello world', language: 'en' },
+        undefined,
+      ),
+    ]);
+
+    expect(translation.ok).toBe(true);
+    expect(improvement.ok).toBe(true);
+    if (translation.ok) {
+      expect((translation.data as { translatedText: string }).translatedText).toBe('Bonjour le monde');
+    }
+    if (improvement.ok) {
+      expect((improvement.data as { improvedText: string }).improvedText).toBe('Hello, world!');
+    }
+  });
+
   it('routes TRANSFORM_TEXT and returns transformed result', async () => {
     const fetchMock = vi.fn<typeof fetch>((_url, _init) => {
       return Promise.resolve(

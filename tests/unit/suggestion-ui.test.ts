@@ -171,3 +171,250 @@ describe('SuggestionUI (Shadow DOM component)', () => {
     expect(onAcceptTransformation).toHaveBeenCalledWith(textarea, 'hey guys', 'Dear colleagues,');
   });
 });
+
+describe('SuggestionUI dual suggestions panel (icon feature)', () => {
+  let textarea: HTMLTextAreaElement;
+  let ui: SuggestionUI;
+  let onReplaceTranslation: Mock<(el: EditableFieldElement, text: string) => void>;
+  let onCopyTranslation: Mock<(text: string) => void>;
+  let onRegenerateTranslation: Mock<(el: EditableFieldElement) => void>;
+  let onReplaceImprovement: Mock<(el: EditableFieldElement, text: string) => void>;
+  let onCopyImprovement: Mock<(text: string) => void>;
+  let onRegenerateImprovement: Mock<(el: EditableFieldElement) => void>;
+  let onTransform: Mock<(el: EditableFieldElement, action: TransformAction) => void>;
+  let onDismiss: Mock<(el: EditableFieldElement) => void>;
+  let onRetrySuggestions: Mock<(el: EditableFieldElement) => void>;
+
+  const getShadow = () =>
+    document.querySelector('.local-writing-assistant-host')?.shadowRoot ?? null;
+
+  const findButton = (label: string): HTMLButtonElement | undefined =>
+    Array.from(getShadow()?.querySelectorAll('button') ?? []).find((b) =>
+      b.textContent.includes(label),
+    );
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    textarea = document.createElement('textarea');
+    textarea.value = 'Hello world';
+    document.body.appendChild(textarea);
+
+    onReplaceTranslation = vi.fn();
+    onCopyTranslation = vi.fn();
+    onRegenerateTranslation = vi.fn();
+    onReplaceImprovement = vi.fn();
+    onCopyImprovement = vi.fn();
+    onRegenerateImprovement = vi.fn();
+    onTransform = vi.fn();
+    onDismiss = vi.fn();
+    onRetrySuggestions = vi.fn();
+
+    ui = new SuggestionUI({
+      onAccept: vi.fn(),
+      onReject: vi.fn(),
+      onTransform,
+      onReplaceTranslation,
+      onCopyTranslation,
+      onRegenerateTranslation,
+      onReplaceImprovement,
+      onCopyImprovement,
+      onRegenerateImprovement,
+      onDismiss,
+      onRetrySuggestions,
+    });
+  });
+
+  it('renders both suggestion sections with per-suggestion actions', () => {
+    ui.showSuggestions(textarea, {
+      translation: {
+        originalText: 'Hello world',
+        translatedText: 'Bonjour le monde',
+        sourceLanguage: 'en',
+        targetLanguage: 'fr',
+      },
+      improvement: {
+        originalText: 'Hello world',
+        improvedText: 'Hello, world!',
+        language: 'en',
+      },
+    });
+
+    const popover = getShadow()?.querySelector('.lwa-popover');
+    expect(popover?.textContent).toContain('English → French');
+    expect(popover?.textContent).toContain('Bonjour le monde');
+    expect(popover?.textContent).toContain('Improved (English)');
+    expect(popover?.textContent).toContain('Hello, world!');
+
+    // Two Replace / Copy / Regenerate triples (one per suggestion)
+    const labels = Array.from(getShadow()?.querySelectorAll('button') ?? []).map(
+      (b) => b.textContent,
+    );
+    expect(labels.filter((l) => l === 'Replace')).toHaveLength(2);
+    expect(labels.filter((l) => l === 'Copy')).toHaveLength(2);
+    expect(labels.filter((l) => l === 'Regenerate')).toHaveLength(2);
+  });
+
+  it('fires Replace/Copy/Regenerate callbacks for each suggestion', () => {
+    ui.showSuggestions(textarea, {
+      translation: {
+        originalText: 'Hello world',
+        translatedText: 'Bonjour le monde',
+        sourceLanguage: 'en',
+        targetLanguage: 'fr',
+      },
+      improvement: {
+        originalText: 'Hello world',
+        improvedText: 'Hello, world!',
+        language: 'en',
+      },
+    });
+
+    const buttons = Array.from(getShadow()?.querySelectorAll('button') ?? []);
+    const replaceBtns = buttons.filter((b) => b.textContent === 'Replace');
+    replaceBtns[0]?.click();
+    expect(onReplaceTranslation).toHaveBeenCalledWith(textarea, 'Bonjour le monde');
+
+    ui.showSuggestions(textarea, {
+      translation: {
+        originalText: 'Hello world',
+        translatedText: 'Bonjour le monde',
+        sourceLanguage: 'en',
+        targetLanguage: 'fr',
+      },
+      improvement: {
+        originalText: 'Hello world',
+        improvedText: 'Hello, world!',
+        language: 'en',
+      },
+    });
+    const buttons2 = Array.from(getShadow()?.querySelectorAll('button') ?? []);
+    buttons2.filter((b) => b.textContent === 'Copy')[1]?.click();
+    expect(onCopyImprovement).toHaveBeenCalledWith('Hello, world!');
+
+    ui.showSuggestions(textarea, {
+      translation: {
+        originalText: 'Hello world',
+        translatedText: 'Bonjour le monde',
+        sourceLanguage: 'en',
+        targetLanguage: 'fr',
+      },
+      improvement: {
+        originalText: 'Hello world',
+        improvedText: 'Hello, world!',
+        language: 'en',
+      },
+    });
+    const buttons3 = Array.from(getShadow()?.querySelectorAll('button') ?? []);
+    buttons3.filter((b) => b.textContent === 'Regenerate')[0]?.click();
+    expect(onRegenerateTranslation).toHaveBeenCalledWith(textarea);
+  });
+
+  it('renders progressively: one suggestion can complete while the other loads', () => {
+    ui.showTranslationLoading(textarea);
+    ui.showImprovementLoading(textarea);
+    // Both sections in loading state show per-section spinners
+    expect(getShadow()?.textContent).toContain('Generating');
+
+    ui.showTranslation(textarea, {
+      originalText: 'Hello world',
+      translatedText: 'Bonjour le monde',
+      sourceLanguage: 'en',
+      targetLanguage: 'fr',
+    });
+    const popover = getShadow()?.querySelector('.lwa-popover');
+    expect(popover?.textContent).toContain('Bonjour le monde');
+    expect(popover?.textContent).toContain('Improving…');
+  });
+
+  it('shows empty-field notice instead of suggestions', () => {
+    ui.showEmpty(textarea);
+    const popover = getShadow()?.querySelector('.lwa-popover');
+    expect(popover?.textContent).toContain('Type something first');
+  });
+
+  it('shows length-limit notice for oversized text', () => {
+    ui.showLengthLimit(textarea);
+    const popover = getShadow()?.querySelector('.lwa-popover');
+    expect(popover?.textContent).toContain('too long');
+  });
+
+  it('exposes More actions with manual transforms wired to onTransform', () => {
+    ui.showSuggestions(textarea, {
+      translation: {
+        originalText: 'hi',
+        translatedText: 'salut',
+        sourceLanguage: 'en',
+        targetLanguage: 'fr',
+      },
+      improvement: {
+        originalText: 'hi',
+        improvedText: 'Hi there',
+        language: 'en',
+      },
+    });
+
+    const moreToggle = findButton('More actions');
+    expect(moreToggle).toBeDefined();
+    moreToggle?.click();
+
+    const formalBtn = findButton('Make formal');
+    expect(formalBtn).toBeDefined();
+    formalBtn?.click();
+    expect(onTransform).toHaveBeenCalledWith(textarea, 'make_formal');
+  });
+
+  it('close button and Escape dismiss the panel and notify onDismiss', () => {
+    ui.showSuggestions(textarea, {
+      translation: {
+        originalText: 'hi',
+        translatedText: 'salut',
+        sourceLanguage: 'en',
+        targetLanguage: 'fr',
+      },
+      improvement: {
+        originalText: 'hi',
+        improvedText: 'Hi there',
+        language: 'en',
+      },
+    });
+
+    const closeBtn = getShadow()
+      ?.querySelector('button[aria-label="Close suggestions"]') as HTMLButtonElement;
+    expect(closeBtn).toBeDefined();
+    closeBtn.click();
+    expect(onDismiss).toHaveBeenCalledWith(textarea);
+    expect(ui.isOpen()).toBe(false);
+
+    ui.showSuggestions(textarea, {
+      translation: {
+        originalText: 'hi',
+        translatedText: 'salut',
+        sourceLanguage: 'en',
+        targetLanguage: 'fr',
+      },
+      improvement: {
+        originalText: 'hi',
+        improvedText: 'Hi there',
+        language: 'en',
+      },
+    });
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+    expect(ui.isOpen()).toBe(false);
+  });
+
+  it('error state Retry uses onRetrySuggestions when provided', () => {
+    ui.showSuggestionsLoading(textarea, { translation: true, improvement: true });
+    ui.showError(textarea, {
+      code: 'CONNECTION_FAILED',
+      message: 'Cannot reach local Ollama on 127.0.0.1:11434',
+      retryable: true,
+    });
+
+    const popover = getShadow()?.querySelector('.lwa-popover');
+    expect(popover?.textContent).toContain('Ollama');
+
+    findButton('Retry')?.click();
+    expect(onRetrySuggestions).toHaveBeenCalledWith(textarea);
+  });
+});

@@ -82,6 +82,10 @@ function isSensitiveIdentifier(value: string): boolean {
 const CODE_EDITOR_SELECTOR =
   '.cm-editor, .CodeMirror, .monaco-editor, .ace_editor, .prism-editor, pre, code';
 
+const ONLINE_EDITOR_SELECTOR =
+  '.kix-appview-editor, .ms-rtestate-write, .notion-page-content, .wiki-content, ' +
+  '[data-docs-editor], [data-office-editor], [data-notion-editor], [data-confluence-editor]';
+
 const URL_ONLY_TEXT_RE = /^(https?:\/\/\S+|www\.\S+\.\S+)$/i;
 
 function isEditableContentAttribute(value: string | null): boolean {
@@ -231,6 +235,22 @@ function isCodeEditor(element: HTMLElement): boolean {
   return element.closest(CODE_EDITOR_SELECTOR) !== null;
 }
 
+function isOnlineEditor(element: HTMLElement): boolean {
+  if (element.closest(ONLINE_EDITOR_SELECTOR) !== null) {
+    return true;
+  }
+  // Check for specific attributes used by online editors
+  if (
+    element.hasAttribute('data-docs-editor') ||
+    element.hasAttribute('data-office-editor') ||
+    element.hasAttribute('data-notion-editor') ||
+    element.hasAttribute('data-confluence-editor')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function isExplicitlyExcluded(
   element: HTMLElement,
   excludedSelectors: readonly string[] = [],
@@ -277,6 +297,9 @@ export function isExcludedField(element: Element, options?: FieldDetectorOptions
     return true;
   }
   if (isCodeEditor(element)) {
+    return true;
+  }
+  if (isOnlineEditor(element)) {
     return true;
   }
   if (isExplicitlyExcluded(element, options?.excludedSelectors)) {
