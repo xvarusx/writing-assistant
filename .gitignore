@@ -36,6 +36,12 @@ Desktop.ini
 # Testing
 coverage
 .nyc_output
+test-results
+playwright-report
+blob-report
+
+# Storybook
+storybook-static
 
 # Vite
 *.tsbuildinfo

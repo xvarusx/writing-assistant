@@ -1,0 +1,48 @@
+@import './fonts.css';
+@import './tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /*
+   * `all: initial` neutralises inherited typography from the host page. Custom
+   * properties are not affected by the `all` shorthand, so the theme tokens
+   * declared on `:host` survive.
+   */
+  :host {
+    all: initial;
+    display: block;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: var(--leading-normal);
+    color: rgb(var(--foreground));
+    text-align: left;
+    text-transform: none;
+    letter-spacing: normal;
+    direction: ltr;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  :root {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: var(--leading-normal);
+    color: rgb(var(--foreground));
+    background-color: rgb(var(--background));
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    background-color: rgb(var(--background));
+    color: rgb(var(--foreground));
+  }
+
+  * {
+    border-color: rgb(var(--border));
+  }
+}
