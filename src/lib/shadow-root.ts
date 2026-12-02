@@ -80,6 +80,12 @@ export function createShadowSurface(options: ShadowSurfaceOptions = {}): ShadowS
       applyTheme(host, theme);
     },
     destroy() {
+      if (typeof window !== 'undefined' && window.__LW_SHADOW_ROOTS__) {
+        const index = window.__LW_SHADOW_ROOTS__.indexOf(root);
+        if (index >= 0) {
+          window.__LW_SHADOW_ROOTS__.splice(index, 1);
+        }
+      }
       host.remove();
     },
   };
