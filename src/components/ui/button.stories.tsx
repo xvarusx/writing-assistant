@@ -20,7 +20,7 @@ const meta = {
     },
     size: {
       control: 'select',
-      options: ['default', 'sm', 'lg', 'icon', 'icon-sm', 'icon-xs'],
+      options: ['default', 'sm', 'xs', 'lg', 'icon', 'icon-sm', 'icon-xs'],
     },
   },
 } satisfies Meta<typeof Button>;
