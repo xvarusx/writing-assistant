@@ -30,6 +30,7 @@ export default {
         destructive: {
           DEFAULT: rgb('destructive'),
           foreground: rgb('destructive-foreground'),
+          bg: 'var(--destructive-bg)',
         },
         muted: {
           DEFAULT: rgb('muted'),
