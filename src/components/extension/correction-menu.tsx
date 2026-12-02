@@ -65,7 +65,7 @@ const CorrectionMenu = React.forwardRef<HTMLDivElement, CorrectionMenuProps>(
       <div
         ref={ref}
         className={cn(
-          'w-[260px] rounded-lg border border-border bg-popover p-1 text-popover-foreground',
+          'w-[260px] rounded-lg ring-1 ring-inset ring-border bg-popover p-1 text-popover-foreground',
           className,
         )}
         onKeyDown={handleKeyDown}
@@ -97,7 +97,7 @@ const CorrectionMenu = React.forwardRef<HTMLDivElement, CorrectionMenuProps>(
                 role="option"
                 aria-selected={active}
                 className={cn(
-                  'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm leading-none',
+                  'flex h-8 w-full items-center gap-2 rounded-sm px-2.5 text-left text-sm leading-none',
                   'transition-colors duration-150',
                   'focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/35',
                   active ? 'bg-accent font-medium text-foreground' : 'font-normal text-foreground',

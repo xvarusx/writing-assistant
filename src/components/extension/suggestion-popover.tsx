@@ -6,7 +6,7 @@ export interface SuggestionPopoverProps extends React.HTMLAttributes<HTMLDivElem
 }
 
 /**
- * Penpot popover shell: 360px wide, radius 10, 1px border, 12px padding.
+ * Penpot popover shell: 360px wide, radius 12, 1px border, 12px padding.
  * The 336px Suggestion Card sits inside it with 12px on each side.
  */
 const SuggestionPopover = React.forwardRef<HTMLDivElement, SuggestionPopoverProps>(
@@ -14,7 +14,7 @@ const SuggestionPopover = React.forwardRef<HTMLDivElement, SuggestionPopoverProp
     <div
       ref={ref}
       className={cn(
-        'flex w-[360px] flex-col gap-2 rounded-lg border border-border bg-popover p-3 text-popover-foreground',
+        'flex w-[360px] flex-col gap-2 rounded-xl ring-1 ring-inset ring-border bg-popover p-3 text-popover-foreground',
         className,
       )}
       {...props}

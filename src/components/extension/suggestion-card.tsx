@@ -63,7 +63,7 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
       <div
         ref={ref}
         className={cn(
-          'flex w-[336px] flex-col gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground',
+          'flex w-[336px] flex-col gap-3 rounded-lg ring-1 ring-inset ring-border bg-card p-4 text-card-foreground',
           className,
         )}
         aria-busy={busy || undefined}

@@ -27,10 +27,86 @@ export interface InlineFlexMetrics {
   label: Rect | null;
 }
 
-export async function openStory(page: Page, storyId: string): Promise<void> {
-  await page.goto(`/iframe.html?id=${storyId}&viewMode=story&globals=theme:light`, {
+export async function openStory(
+  page: Page,
+  storyId: string,
+  theme: 'light' | 'dark' = 'light',
+): Promise<void> {
+  await page.goto(`/iframe.html?id=${storyId}&viewMode=story&globals=theme:${theme}`, {
     waitUntil: 'networkidle',
   });
+}
+
+export interface ElementMetrics {
+  width: number;
+  height: number;
+  paddingLeft: string;
+  paddingRight: string;
+  paddingTop: string;
+  paddingBottom: string;
+  borderRadius: string;
+  borderWidth: string;
+  borderColor: string;
+  fontSize: string;
+  fontWeight: string;
+  lineHeight: string;
+  background: string;
+  color: string;
+}
+
+/** Reads the first match inside the connected closed shadow root. */
+export async function readMetrics(page: Page, selector: string): Promise<ElementMetrics> {
+  await page.waitForFunction((sel) => {
+    const roots =
+      (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
+    return roots.some((root) => root.host.isConnected && root.querySelector(sel));
+  }, selector);
+
+  return page.evaluate((sel) => {
+    const roots =
+      (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
+    const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
+    const element = root?.querySelector(sel);
+    if (!element) {
+      throw new Error(`Element "${sel}" not found`);
+    }
+    const styles = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return {
+      width: rect.width,
+      height: rect.height,
+      paddingLeft: styles.paddingLeft,
+      paddingRight: styles.paddingRight,
+      paddingTop: styles.paddingTop,
+      paddingBottom: styles.paddingBottom,
+      borderRadius: styles.borderRadius,
+      borderWidth: styles.borderWidth,
+      borderColor: styles.borderColor,
+      fontSize: styles.fontSize,
+      fontWeight: styles.fontWeight,
+      lineHeight: styles.lineHeight,
+      background: styles.backgroundColor,
+      color: styles.color,
+    };
+  }, selector);
+}
+
+/** Tags a text node inside the shadow root and returns its metrics. */
+export async function readMetricsByText(page: Page, text: string): Promise<ElementMetrics> {
+  const selector = await page.evaluate((needle) => {
+    const roots =
+      (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
+    const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
+    const element = [...(root?.querySelectorAll('*') ?? [])].find(
+      (candidate) => candidate.children.length === 0 && candidate.textContent.trim() === needle,
+    );
+    if (!element) {
+      throw new Error(`Text "${needle}" not found`);
+    }
+    element.setAttribute('data-lw-probe', needle);
+    return `[data-lw-probe="${needle}"]`;
+  }, text);
+  return readMetrics(page, selector);
 }
 
 export async function readInlineFlexByText(

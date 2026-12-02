@@ -18,6 +18,7 @@ interface Metrics {
   color: string;
   borderWidth: string;
   borderColor: string;
+  boxShadow: string;
   fontFamily: string;
 }
 
@@ -59,6 +60,7 @@ async function read(page: Page, selector: string): Promise<Metrics> {
       color: styles.color,
       borderWidth: styles.borderWidth,
       borderColor: styles.borderColor,
+      boxShadow: styles.boxShadow,
       fontFamily: styles.fontFamily,
     };
   }, selector);
@@ -173,8 +175,8 @@ test.describe('Extension / Suggestion Card', () => {
     const card = await read(page, '[class*="w-[336px]"]');
     expect(card.width).toBe(336);
     expect(card.borderRadius).toBe('10px');
-    expect(card.borderWidth).toBe('1px');
-    expect(card.borderColor).toBe('rgb(229, 229, 229)');
+    expect(card.boxShadow).toContain('rgb(229, 229, 229)');
+    expect(card.boxShadow).toContain('inset');
     expect(card.paddingLeft).toBe('16px');
     expect(card.paddingTop).toBe('16px');
 
@@ -236,7 +238,7 @@ test.describe('Extension / Suggestion Popover', () => {
     await openStory(page, 'extension-suggestion-popover--multi');
     const popover = await read(page, '[class*="w-[360px]"]');
     expect(popover.width).toBe(360);
-    expect(popover.borderRadius).toBe('10px');
+    expect(popover.borderRadius).toBe('12px');
     expect(popover.paddingLeft).toBe('12px');
     expect(popover.paddingTop).toBe('12px');
     const cards = await page.evaluate(() => {

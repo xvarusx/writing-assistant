@@ -29,6 +29,7 @@ const StatusRow = React.forwardRef<HTMLButtonElement, StatusRowProps>(
     <button
       ref={ref}
       type="button"
+      data-slot="status-row"
       className={cn(
         'flex h-9 w-[260px] items-center gap-2 rounded-sm px-2.5 text-left',
         'transition-colors duration-150',

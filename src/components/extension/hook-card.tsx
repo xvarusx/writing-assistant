@@ -52,7 +52,7 @@ const HookCard = React.forwardRef<HTMLDivElement, HookCardProps>(
     <div
       ref={ref}
       className={cn(
-        'flex w-[330px] flex-col gap-3 rounded-lg border border-border bg-card p-3.5 text-card-foreground',
+        'flex w-[330px] flex-col gap-3 rounded-lg ring-1 ring-inset ring-border bg-card p-3.5 text-card-foreground',
         className,
       )}
       aria-busy={generating || undefined}
@@ -100,7 +100,7 @@ const HookCard = React.forwardRef<HTMLDivElement, HookCardProps>(
                 'focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/35',
                 active
                   ? 'bg-foreground text-background'
-                  : 'border border-border bg-transparent text-muted-foreground hover:text-foreground',
+                  : 'ring-1 ring-inset ring-border bg-transparent text-muted-foreground hover:text-foreground',
               )}
             >
               {option.label}
