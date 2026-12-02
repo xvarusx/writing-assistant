@@ -74,7 +74,7 @@ async function readText(page: Page, text: string): Promise<Metrics> {
     }
     const element = [...root.querySelectorAll('*')].find(
       (candidate) =>
-        candidate.children.length === 0 && candidate.textContent?.trim() === needle,
+        candidate.children.length === 0 && candidate.textContent.trim() === needle,
     );
     if (!element) {
       throw new Error(`Text "${needle}" not found`);
@@ -133,8 +133,11 @@ test.describe('Extension / Status Row', () => {
       const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
         .__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
-      const value = [...(root?.querySelectorAll('span') ?? [])].find((element) =>
-        element.textContent?.includes('Unreachable at'),
+      if (!root) {
+        return null;
+      }
+      const value = [...root.querySelectorAll('span')].find((element) =>
+        element.textContent.includes('Unreachable at'),
       );
       return value ? value.getBoundingClientRect().height : null;
     });

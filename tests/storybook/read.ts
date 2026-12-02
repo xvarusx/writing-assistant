@@ -44,7 +44,7 @@ export async function readInlineFlexByText(
       (root) =>
         root.host.isConnected &&
         [...root.querySelectorAll('span.inline-flex')].some((element) =>
-          element.textContent?.includes(needle),
+          element.textContent.includes(needle),
         ),
     );
   }, text);
@@ -56,12 +56,12 @@ export async function readInlineFlexByText(
       (candidate) =>
         candidate.host.isConnected &&
         [...candidate.querySelectorAll('span.inline-flex')].some((element) =>
-          element.textContent?.includes(needle),
+          element.textContent.includes(needle),
         ),
     );
     const element = root
       ? [...root.querySelectorAll('span.inline-flex')].find((candidate) =>
-          candidate.textContent?.includes(needle),
+          candidate.textContent.includes(needle),
         )
       : undefined;
     if (!element) {

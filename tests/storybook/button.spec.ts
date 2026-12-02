@@ -35,7 +35,7 @@ async function readButton(page: Page, label: string): Promise<ButtonMetrics> {
       (root) =>
         root.host.isConnected &&
         [...root.querySelectorAll('button')].some((button) =>
-          button.textContent?.includes(text),
+          button.textContent.includes(text),
         ),
     );
   }, label);
@@ -47,12 +47,12 @@ async function readButton(page: Page, label: string): Promise<ButtonMetrics> {
       (candidate) =>
         candidate.host.isConnected &&
         [...candidate.querySelectorAll('button')].some((button) =>
-          button.textContent?.includes(text),
+          button.textContent.includes(text),
         ),
     );
     const button = root
       ? [...root.querySelectorAll('button')].find((candidate) =>
-          candidate.textContent?.includes(text),
+          candidate.textContent.includes(text),
         )
       : undefined;
     if (!button) {
