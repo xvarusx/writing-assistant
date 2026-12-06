@@ -361,17 +361,21 @@ function EmailPanel(): React.JSX.Element {
       }
       const response = await sendTabMessage<{
         ok?: boolean;
-        subjectInserted?: boolean;
-        bodyInserted?: boolean;
+        data?: { subject?: boolean; body?: boolean };
+        error?: { message?: string };
       }>(tab.id, {
         type: 'INSERT_EMAIL_DRAFT',
         subject: draft.subject,
         body: draft.body,
       });
-      if (response.subjectInserted && response.bodyInserted) {
+      const subjectInserted = response.ok === true && response.data?.subject === true;
+      const bodyInserted = response.ok === true && response.data?.body === true;
+      if (subjectInserted && bodyInserted) {
         setStatusText('Inserted subject and body into the composer.');
-      } else if (response.bodyInserted) {
+      } else if (bodyInserted) {
         setStatusText('Inserted body. No subject field was found.');
+      } else if (response.error?.message) {
+        setStatusText(response.error.message);
       } else {
         setStatusText('No webmail composer found on this page. Use Copy instead.');
       }
