@@ -13,12 +13,15 @@ import {
   loadSettingsFromStorage,
   mergeExtensionSettings,
 } from '../shared/storage.ts';
-import type { CorrectionInput, ExtensionSettings, OllamaClientConfig, TranslationSettings, AutoCorrectionSettings } from '../shared/types.ts';
+import type {
+  CorrectionInput,
+  ExtensionSettings,
+  OllamaClientConfig,
+  TranslationSettings,
+  AutoCorrectionSettings,
+} from '../shared/types.ts';
 import { OllamaClient } from './ollama-client.ts';
-import {
-  createSpellHandler,
-  loadPersonalDictionary,
-} from './spell-service.ts';
+import { createSpellHandler, loadPersonalDictionary } from './spell-service.ts';
 
 export interface ServiceWorkerDependencies {
   getSettings: () => Promise<ExtensionSettings>;
@@ -158,10 +161,7 @@ function domainExcludedResponse(
   };
 }
 
-function modelForTranslation(
-  settings: ExtensionSettings,
-  override: string | undefined,
-): string {
+function modelForTranslation(settings: ExtensionSettings, override: string | undefined): string {
   const trimmedOverride = override?.trim();
   return trimmedOverride !== undefined && trimmedOverride.length > 0
     ? trimmedOverride
@@ -387,18 +387,32 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
                 signal: controller.signal,
               }),
             );
-            
+
             // Apply ignore list filter
-            if (result.changed && settings.autoCorrectionSettings?.ignoreList?.includes(result.correctedText.toLowerCase())) {
-              return { ok: true, data: { ...result, changed: false, correctedText: wordData.text } };
+            if (
+              result.changed &&
+              settings.autoCorrectionSettings.ignoreList.includes(
+                result.correctedText.toLowerCase(),
+              )
+            ) {
+              return {
+                ok: true,
+                data: { ...result, changed: false, correctedText: wordData.text },
+              };
             }
-            
+
             // Apply per-language enablement check
             const langCode = wordData.language;
-            if (isValidLanguageCode(langCode) && !settings.autoCorrectionSettings?.perLanguageEnabled?.[langCode]) {
-              return { ok: true, data: { ...result, changed: false, correctedText: wordData.text } };
+            if (
+              isValidLanguageCode(langCode) &&
+              !settings.autoCorrectionSettings.perLanguageEnabled[langCode]
+            ) {
+              return {
+                ok: true,
+                data: { ...result, changed: false, correctedText: wordData.text },
+              };
             }
-            
+
             return { ok: true, data: result };
           } finally {
             if (activeRequests.get(key) === controller) {
@@ -564,9 +578,7 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
               client.customPrompt({
                 requestId: message.requestId,
                 instruction: message.instruction,
-                ...(message.contextText !== undefined
-                  ? { contextText: message.contextText }
-                  : {}),
+                ...(message.contextText !== undefined ? { contextText: message.contextText } : {}),
                 signal: controller.signal,
               }),
             );
@@ -744,10 +756,14 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
           return spellHandler.handleGetDictionary(message) as unknown as ExtensionResponse<unknown>;
 
         case 'ADD_DICTIONARY_WORD':
-          return spellHandler.handleAddDictionaryWord(message) as unknown as ExtensionResponse<unknown>;
+          return spellHandler.handleAddDictionaryWord(
+            message,
+          ) as unknown as ExtensionResponse<unknown>;
 
         case 'REMOVE_DICTIONARY_WORD':
-          return spellHandler.handleRemoveDictionaryWord(message) as unknown as ExtensionResponse<unknown>;
+          return spellHandler.handleRemoveDictionaryWord(
+            message,
+          ) as unknown as ExtensionResponse<unknown>;
       }
     } catch (error) {
       return { ok: false, error: serializeError(error) };

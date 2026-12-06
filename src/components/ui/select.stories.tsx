@@ -1,11 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from './select.tsx';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './select.tsx';
 
 const meta = {
   title: 'UI/Select',

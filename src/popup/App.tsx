@@ -250,7 +250,9 @@ function StatusPanel(): React.JSX.Element {
           }}
         >
           <SelectTrigger id="local-model" className="mt-1.5 w-full">
-            <SelectValue placeholder={models.length === 0 ? 'No local models found' : 'Choose a model'} />
+            <SelectValue
+              placeholder={models.length === 0 ? 'No local models found' : 'Choose a model'}
+            />
           </SelectTrigger>
           <SelectContent>
             {models.map((model) => (

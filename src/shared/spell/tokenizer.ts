@@ -10,8 +10,8 @@ const WORD_CHAR_RE = /[\p{L}\p{M}]/u;
 
 // Characters that can join word parts
 const APOSTROPHE_STRAIGHT = "'";
-const APOSTROPHE_CURLY = "’";
-const HYPHEN = "-";
+const APOSTROPHE_CURLY = '’';
+const HYPHEN = '-';
 const JOINERS = new Set([APOSTROPHE_STRAIGHT, APOSTROPHE_CURLY, HYPHEN]);
 
 // Exclusion patterns for non-prose content
@@ -74,7 +74,7 @@ export function tokenize(
 
   while (index < length) {
     // Skip non-word characters
-    while (index < length && !WORD_CHAR_RE.test(text[index]!)) {
+    while (index < length && !WORD_CHAR_RE.test(text.charAt(index))) {
       index++;
     }
     if (index >= length) break;
@@ -84,14 +84,14 @@ export function tokenize(
 
     // Build token character by character
     while (index < length) {
-      const ch = text[index]!;
+      const ch = text.charAt(index);
       if (WORD_CHAR_RE.test(ch)) {
         tokenText += ch;
         index++;
       } else if (JOINERS.has(ch)) {
         // Check if joiner is between word characters
         const nextIndex = index + 1;
-        if (nextIndex < length && WORD_CHAR_RE.test(text[nextIndex]!)) {
+        if (nextIndex < length && WORD_CHAR_RE.test(text.charAt(nextIndex))) {
           tokenText += ch;
           index++;
         } else {
@@ -106,10 +106,7 @@ export function tokenize(
     if (tokenText.length === 0) continue;
 
     // Normalize: lowercase, straight apostrophes
-    const normalized = tokenText
-      .toLowerCase()
-      .replace(/[']/g, "'")
-      .replace(/[']/g, "'");
+    const normalized = tokenText.toLowerCase().replace(/[']/g, "'").replace(/[']/g, "'");
 
     const containsCaret = tokenStart < caretOffset && caretOffset <= tokenEnd;
 
@@ -178,13 +175,17 @@ export function splitParagraphs(text: string): { start: number; end: number; tex
   let currentText = '';
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
+    const line = lines[i] ?? '';
     const lineStart = currentStart;
     const lineEnd = currentStart + line.length;
 
     if (line.trim() === '' && currentText.trim() !== '') {
       // Empty line ends current paragraph
-      paragraphs.push({ start: currentStart - currentText.length, end: lineStart, text: currentText });
+      paragraphs.push({
+        start: currentStart - currentText.length,
+        end: lineStart,
+        text: currentText,
+      });
       currentText = '';
     } else {
       if (currentText.length > 0) {

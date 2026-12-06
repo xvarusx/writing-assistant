@@ -296,7 +296,11 @@ const Settings = React.forwardRef<HTMLDivElement, SettingsProps>(
             <div className="mt-3.5">
               <FieldLabel>Ollama endpoint</FieldLabel>
             </div>
-            <Input defaultValue={endpoint} aria-label="Ollama endpoint" className="mt-2 w-[260px]" />
+            <Input
+              defaultValue={endpoint}
+              aria-label="Ollama endpoint"
+              className="mt-2 w-[260px]"
+            />
             <p className="mt-3 text-11 leading-tight text-muted-foreground">
               Default: http://localhost:11434
             </p>

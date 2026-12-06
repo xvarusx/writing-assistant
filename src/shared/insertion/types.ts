@@ -9,11 +9,7 @@
 export type PlatformName = 'gmail' | 'outlook' | 'yahoo' | 'proton' | 'zoho' | 'unknown';
 
 export type InsertionMethodType =
-  | 'EXEC_COMMAND'
-  | 'INSERT_TEXT_API'
-  | 'DOM_MANIPULATION'
-  | 'PLATFORM_API'
-  | 'CLIPBOARD';
+  'EXEC_COMMAND' | 'INSERT_TEXT_API' | 'DOM_MANIPULATION' | 'PLATFORM_API' | 'CLIPBOARD';
 
 export type InsertionSource = 'caret' | 'selection';
 
@@ -171,14 +167,7 @@ const FRAME_POST_MESSAGE_TYPES = new Set<string>([
   'CLIPBOARD_FALLBACK',
 ]);
 
-const PLATFORM_NAMES = new Set<string>([
-  'gmail',
-  'outlook',
-  'yahoo',
-  'proton',
-  'zoho',
-  'unknown',
-]);
+const PLATFORM_NAMES = new Set<string>(['gmail', 'outlook', 'yahoo', 'proton', 'zoho', 'unknown']);
 
 export function isPlatformName(value: unknown): value is PlatformName {
   return typeof value === 'string' && PLATFORM_NAMES.has(value);

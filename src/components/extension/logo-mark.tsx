@@ -20,12 +20,33 @@ const brandMark = (
     <g transform="translate(6, 5) rotate(-3)">
       <rect x="0" y="0" width="18" height="22" rx="1.5" fill="white" />
       <line x1="3" y1="6" x2="15" y2="6" stroke="#7FD4C1" strokeWidth="1" strokeLinecap="round" />
-      <line x1="3" y1="10.5" x2="13" y2="10.5" stroke="#7FD4C1" strokeWidth="1" strokeLinecap="round" />
+      <line
+        x1="3"
+        y1="10.5"
+        x2="13"
+        y2="10.5"
+        stroke="#7FD4C1"
+        strokeWidth="1"
+        strokeLinecap="round"
+      />
     </g>
     <g transform="translate(14, 3)">
-      <path d="M0 0 L16 24" stroke="black" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M0 0 L16 24"
+        stroke="black"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
       <circle cx="16" cy="24" r="1.2" fill="black" />
-      <path d="M10 8 L14 12 L18 8" stroke="black" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path
+        d="M10 8 L14 12 L18 8"
+        stroke="black"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
     </g>
   </svg>
 );

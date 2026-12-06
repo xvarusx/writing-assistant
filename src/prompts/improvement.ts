@@ -28,10 +28,7 @@ export interface ImprovementResult {
  * @param language - Language of the text (LanguageCode)
  * @returns OllamaChatMessage array for the chat completion
  */
-export function buildImprovementMessages(
-  text: string,
-  language: string,
-): OllamaChatMessage[] {
+export function buildImprovementMessages(text: string, language: string): OllamaChatMessage[] {
   const langName = getLanguageName(language as 'auto' | LanguageCode);
 
   const systemContent = [

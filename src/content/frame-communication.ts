@@ -228,7 +228,9 @@ export class FrameCommunication {
   async queryChildFrames(): Promise<Array<{ frame: EditableFrame; payload: ActiveEditorPayload }>> {
     const registered = this.options.registry
       .all()
-      .filter((frame) => frame.frameId !== this.options.selfFrameId && frame.frameReference !== null);
+      .filter(
+        (frame) => frame.frameId !== this.options.selfFrameId && frame.frameReference !== null,
+      );
 
     const registeredSources = new Set<MessageEventSource | null>(
       registered.map((frame) => frame.frameReference),
@@ -245,7 +247,8 @@ export class FrameCommunication {
         if (!payload) {
           return { frame: null, payload: null };
         }
-        const frame = this.findFrameBySource(child) ?? this.registerDiscoveredFrame(child, '', payload);
+        const frame =
+          this.findFrameBySource(child) ?? this.registerDiscoveredFrame(child, '', payload);
         return { frame, payload };
       }),
     ]);
@@ -371,7 +374,10 @@ export class FrameCommunication {
 
   private async handleInsertText(
     event: MessageEvent,
-    message: { requestId: number; payload: { text: string; html?: string; source: InsertionSource } },
+    message: {
+      requestId: number;
+      payload: { text: string; html?: string; source: InsertionSource };
+    },
   ): Promise<void> {
     if (this.options.isTopFrame || event.source !== this.options.window.parent) {
       return;
@@ -398,10 +404,7 @@ export class FrameCommunication {
     );
   }
 
-  private handleGetActiveEditor(
-    event: MessageEvent,
-    message: { requestId: number },
-  ): void {
+  private handleGetActiveEditor(event: MessageEvent, message: { requestId: number }): void {
     if (event.source !== this.options.window.parent) {
       return;
     }

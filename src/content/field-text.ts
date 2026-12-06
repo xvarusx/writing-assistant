@@ -164,11 +164,7 @@ function firstSegmentWithin(model: FieldTextModel, node: Node): TextSegment | nu
 }
 
 /** Convert a DOM boundary point to an offset in the model string. */
-export function offsetFromDomPoint(
-  model: FieldTextModel,
-  container: Node,
-  offset: number,
-): number {
+export function offsetFromDomPoint(model: FieldTextModel, container: Node, offset: number): number {
   if (container.nodeType === Node.TEXT_NODE) {
     const textNode = container as Text;
     for (const segment of model.segments) {
@@ -362,7 +358,7 @@ export function replaceWordAtCaret(
   startOffset: number,
   endOffset: number,
   replacement: string,
-  originalText: string
+  originalText: string,
 ): boolean {
   // Validate the original text matches
   const current = readFieldText(element);
@@ -433,8 +429,14 @@ export function restoreWord(
   element: EditableFieldElement,
   startOffset: number,
   endOffset: number,
-  originalText: string
+  originalText: string,
 ): boolean {
   // For undo, we replace the current word with the original
-  return replaceWordAtCaret(element, startOffset, endOffset, originalText, readFieldText(element).slice(startOffset, endOffset));
+  return replaceWordAtCaret(
+    element,
+    startOffset,
+    endOffset,
+    originalText,
+    readFieldText(element).slice(startOffset, endOffset),
+  );
 }

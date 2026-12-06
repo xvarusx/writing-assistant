@@ -15,10 +15,7 @@ export async function sendRuntimeMessage<T>(message: unknown): Promise<T> {
 }
 
 /** Same narrowing for `chrome.tabs.sendMessage`. */
-export async function sendTabMessage<T>(
-  tabId: number,
-  message: unknown,
-): Promise<T> {
+export async function sendTabMessage<T>(tabId: number, message: unknown): Promise<T> {
   const chromeApi = getChromeApi();
   if (!chromeApi) {
     throw new Error('Extension runtime unavailable.');

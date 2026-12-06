@@ -40,7 +40,9 @@ const StatusRow = React.forwardRef<HTMLButtonElement, StatusRowProps>(
       {...props}
     >
       <span className={cn('size-2 shrink-0 rounded-full', dotTone[tone])} aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate text-sm leading-normal text-foreground">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-sm leading-normal text-foreground">
+        {label}
+      </span>
       <span className="max-w-[120px] shrink-0 truncate text-12 leading-normal text-muted-foreground">
         {value}
       </span>

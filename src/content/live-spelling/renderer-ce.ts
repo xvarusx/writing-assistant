@@ -101,7 +101,12 @@ export class ContentEditableRenderer {
    * Create a Range from absolute offsets using the field text model.
    */
   private createRange(
-    model: { root: HTMLElement; text: string; segments: Array<{ node: Text; start: number; end: number }>; isInputLike: boolean },
+    model: {
+      root: HTMLElement;
+      text: string;
+      segments: Array<{ node: Text; start: number; end: number }>;
+      isInputLike: boolean;
+    },
     start: number,
     end: number,
   ): Range | null {
@@ -137,13 +142,13 @@ export class ContentEditableRenderer {
         continue;
       }
 
-      const key = `${span.start}:${span.end}`;
+      const key = `${String(span.start)}:${String(span.end)}`;
       this.ranges.set(key, range);
       this.highlight.add(range);
 
       // Get rects for hit-testing
       const clientRects = range.getClientRects();
-      rects.push(Array.from(clientRects) as DOMRectReadOnly[]);
+      rects.push(Array.from(clientRects));
     }
 
     return rects;
@@ -156,10 +161,10 @@ export class ContentEditableRenderer {
     if (!this.fallbackOverlay) return [];
 
     const rect = this.field.getBoundingClientRect();
-    this.fallbackOverlay.style.left = `${rect.left + window.scrollX}px`;
-    this.fallbackOverlay.style.top = `${rect.top + window.scrollY}px`;
-    this.fallbackOverlay.style.width = `${rect.width}px`;
-    this.fallbackOverlay.style.height = `${rect.height}px`;
+    this.fallbackOverlay.style.left = String(rect.left + window.scrollX) + 'px';
+    this.fallbackOverlay.style.top = String(rect.top + window.scrollY) + 'px';
+    this.fallbackOverlay.style.width = String(rect.width) + 'px';
+    this.fallbackOverlay.style.height = String(rect.height) + 'px';
 
     // Clear previous
     this.fallbackOverlay.innerHTML = '';
@@ -182,10 +187,10 @@ export class ContentEditableRenderer {
         const underline = document.createElement('div');
         underline.style.cssText = `
           position: absolute;
-          left: ${clientRect.left - rect.left}px;
-          top: ${clientRect.top - rect.top}px;
-          width: ${clientRect.width}px;
-          height: ${clientRect.height}px;
+          left: ${String(clientRect.left - rect.left)}px;
+          top: ${String(clientRect.top - rect.top)}px;
+          width: ${String(clientRect.width)}px;
+          height: ${String(clientRect.height)}px;
           border-bottom: 1.5px solid #dc2626;
           border-bottom-style: wavy;
           pointer-events: none;
@@ -268,10 +273,10 @@ export class ContentEditableRenderer {
   reposition(): void {
     if (this.useFallback && this.fallbackOverlay) {
       const rect = this.field.getBoundingClientRect();
-      this.fallbackOverlay.style.left = `${rect.left + window.scrollX}px`;
-      this.fallbackOverlay.style.top = `${rect.top + window.scrollY}px`;
-      this.fallbackOverlay.style.width = `${rect.width}px`;
-      this.fallbackOverlay.style.height = `${rect.height}px`;
+      this.fallbackOverlay.style.left = String(rect.left + window.scrollX) + 'px';
+      this.fallbackOverlay.style.top = String(rect.top + window.scrollY) + 'px';
+      this.fallbackOverlay.style.width = String(rect.width) + 'px';
+      this.fallbackOverlay.style.height = String(rect.height) + 'px';
     }
   }
 

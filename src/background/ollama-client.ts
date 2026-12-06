@@ -361,11 +361,7 @@ export class OllamaClient {
     return result;
   }
 
-  async correctWord(input: {
-    word: WordToCorrect;
-    model?: string;
-    signal?: AbortSignal;
-  }): Promise<{
+  async correctWord(input: { word: WordToCorrect; model?: string; signal?: AbortSignal }): Promise<{
     correctedText: string;
     changed: boolean;
     confidence: number;
@@ -548,7 +544,11 @@ export class OllamaClient {
       );
     }
 
-    const validated = validateTranslationResponse(rawContent, input.sourceLanguage, input.targetLanguage);
+    const validated = validateTranslationResponse(
+      rawContent,
+      input.sourceLanguage,
+      input.targetLanguage,
+    );
     return {
       requestId: input.requestId,
       originalText: input.text,

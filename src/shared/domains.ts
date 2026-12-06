@@ -118,10 +118,7 @@ function normalizeMatcherEntry(entry: string): string {
  * boundary. IP literals and `localhost` match exactly only, so dotted numeric
  * strings cannot accidentally match unrelated hosts.
  */
-export function isDomainExcluded(
-  hostname: string,
-  excludedDomains: readonly string[],
-): boolean {
+export function isDomainExcluded(hostname: string, excludedDomains: readonly string[]): boolean {
   const host = normalizeCandidateHostname(hostname);
   if (host.length === 0) {
     return false;

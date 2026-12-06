@@ -140,7 +140,10 @@ export const TypographyAndSpacing: Story = {
             <div key={step} className="flex items-center gap-3">
               <span className="w-10 shrink-0 font-mono text-11 text-muted-foreground">{step}</span>
               <span className="w-12 shrink-0 text-12 text-muted-foreground">{px}</span>
-              <span className="h-3 rounded-sm bg-primary" style={{ width: `var(--space-${step})` }} />
+              <span
+                className="h-3 rounded-sm bg-primary"
+                style={{ width: `var(--space-${step})` }}
+              />
             </div>
           ))}
         </div>

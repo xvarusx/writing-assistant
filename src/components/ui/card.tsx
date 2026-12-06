@@ -36,7 +36,11 @@ CardTitle.displayName = 'CardTitle';
 
 const CardDescription = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
-    <div className={cn('text-12 leading-normal text-muted-foreground', className)} {...props} ref={ref} />
+    <div
+      className={cn('text-12 leading-normal text-muted-foreground', className)}
+      {...props}
+      ref={ref}
+    />
   ),
 );
 CardDescription.displayName = 'CardDescription';

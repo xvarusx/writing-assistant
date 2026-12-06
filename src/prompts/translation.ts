@@ -35,9 +35,8 @@ export function buildTranslationMessages(
 ): OllamaChatMessage[] {
   const sourceLangName = getLanguageName(sourceLanguage as 'auto' | LanguageCode);
   const targetLangName = getLanguageName(targetLanguage as LanguageCode);
-  const direction = sourceLanguage === 'auto' 
-    ? `auto-detected (${sourceLangName})` 
-    : sourceLangName;
+  const direction =
+    sourceLanguage === 'auto' ? `auto-detected (${sourceLangName})` : sourceLangName;
 
   const systemContent = [
     `You are a professional translator.`,

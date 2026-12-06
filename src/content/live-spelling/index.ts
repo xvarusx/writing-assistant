@@ -11,8 +11,7 @@ export { applyCorrection, verifySnapshot, computeNextText } from './replacement.
 import { LiveSpellingController } from './controller.ts';
 import { createContextMenuHandler } from './menu.ts';
 import type { ExtensionSettings } from '../../shared/types.ts';
-import type { EditableFieldElement } from '../field-detector.ts';
-import { isEligibleField } from '../field-detector.ts';
+import { isEligibleField, isSupportedElement } from '../field-detector.ts';
 import { getChromeApi } from '../../shared/storage.ts';
 import { mergeExtensionSettings } from '../../shared/storage.ts';
 import { sanitizePersonalDictionary } from '../../shared/dictionary.ts';
@@ -34,15 +33,12 @@ export function initLiveSpelling(config: {
 
   // Set up focus listeners
   const focusInHandler = (e: FocusEvent) => {
-    const target = e.target as HTMLElement;
-    if (target) {
-      const field = target.closest('input, textarea, [contenteditable]') as EditableFieldElement | null;
-      if (field) {
-        // Check eligibility
-        if (isEligibleField(field, { excludedSelectors: config.settings.excludedSelectors })) {
-          controller.onFocusIn(field);
-        }
-      }
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const field = target.closest('input, textarea, [contenteditable]');
+    if (!field || !isSupportedElement(field)) return;
+    if (isEligibleField(field, { excludedSelectors: config.settings.excludedSelectors })) {
+      controller.onFocusIn(field);
     }
   };
 
@@ -51,13 +47,11 @@ export function initLiveSpelling(config: {
   };
 
   const inputHandler = (e: Event) => {
-    const target = e.target as HTMLElement;
-    if (target) {
-      const field = target.closest('input, textarea, [contenteditable]') as EditableFieldElement | null;
-      if (field) {
-        controller.onInput(field);
-      }
-    }
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const field = target.closest('input, textarea, [contenteditable]');
+    if (!field || !isSupportedElement(field)) return;
+    controller.onInput(field);
   };
 
   document.addEventListener('focusin', focusInHandler, true);
@@ -67,9 +61,9 @@ export function initLiveSpelling(config: {
   // Context menu handler
   const contextMenuHandler = createContextMenuHandler(
     () => ({
-      currentSession: (controller as any).currentSession,
-      enabled: (controller as any).enabled,
-      checkerAvailable: (controller as any).checkerAvailable,
+      currentSession: controller.currentSession,
+      enabled: controller.enabled,
+      checkerAvailable: controller.checkerAvailable,
     }),
     (clientX: number, clientY: number) => controller.openMenu(clientX, clientY),
   );
@@ -86,7 +80,7 @@ export function initLiveSpelling(config: {
         area: string,
       ) => void)
     | null = null;
-  if (chromeApi?.storage?.onChanged) {
+  if (chromeApi?.storage.onChanged) {
     storageListener = (changes, areaName) => {
       if (areaName !== 'local') return;
       if (changes.settings) {
@@ -107,7 +101,7 @@ export function initLiveSpelling(config: {
     document.removeEventListener('focusout', focusOutHandler, true);
     document.removeEventListener('input', inputHandler, true);
     document.removeEventListener('contextmenu', contextMenuHandler, true);
-    if (storageListener && chromeApi?.storage?.onChanged) {
+    if (storageListener && chromeApi?.storage.onChanged) {
       chromeApi.storage.onChanged.removeListener(storageListener);
     }
     controller.destroy();

@@ -91,7 +91,6 @@ function pinHostStyles(host: HTMLElement): void {
   }
 }
 
-
 function applyTheme(host: HTMLElement, theme: ThemePreference): void {
   if (theme === 'system') {
     host.removeAttribute('data-theme');

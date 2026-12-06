@@ -38,10 +38,7 @@ export class CorrectionMenu {
   private contextMenuHandler: ((e: MouseEvent) => void) | null = null;
   private focusedIndex = 0;
 
-  constructor(
-    state: MenuState,
-    callbacks: MenuCallbacks,
-  ) {
+  constructor(state: MenuState, callbacks: MenuCallbacks) {
     this.state = { ...state, status: 'open', suggestions: [] };
     this.callbacks = callbacks;
 
@@ -93,10 +90,13 @@ export class CorrectionMenu {
 
     // Suggestions
     for (let i = 0; i < this.state.suggestions.length && i < 5; i++) {
-      const suggestion = this.state.suggestions[i]!;
-      const item = this.createMenuItem(suggestion, () => this.callbacks.onSuggestionClick(suggestion));
+      const suggestion = this.state.suggestions[i];
+      if (!suggestion) continue;
+      const item = this.createMenuItem(suggestion, () => {
+        this.callbacks.onSuggestionClick(suggestion);
+      });
       items.push(item);
-      this.menu!.appendChild(item);
+      this.menu.appendChild(item);
     }
 
     // Separator if we have suggestions
@@ -107,21 +107,25 @@ export class CorrectionMenu {
         background: #e2e8f0;
         margin: 4px 8px;
       `;
-      this.menu!.appendChild(separator);
+      this.menu.appendChild(separator);
     }
 
     // Ignore
-    const ignoreItem = this.createMenuItem('Ignore', () => this.callbacks.onIgnore());
+    const ignoreItem = this.createMenuItem('Ignore', () => {
+      this.callbacks.onIgnore();
+    });
     items.push(ignoreItem);
-    this.menu!.appendChild(ignoreItem);
+    this.menu.appendChild(ignoreItem);
 
     // Add to dictionary
-    const addItem = this.createMenuItem('Add to dictionary', () => this.callbacks.onAddToDictionary());
+    const addItem = this.createMenuItem('Add to dictionary', () => {
+      this.callbacks.onAddToDictionary();
+    });
     items.push(addItem);
-    this.menu!.appendChild(addItem);
+    this.menu.appendChild(addItem);
 
-    this.shadow.appendChild(this.menu!);
-    this.menu!.querySelectorAll('[role="menuitem"]').forEach((el, idx) => {
+    this.shadow.appendChild(this.menu);
+    this.menu.querySelectorAll('[role="menuitem"]').forEach((el, idx) => {
       el.setAttribute('tabindex', idx === 0 ? '0' : '-1');
     });
   }
@@ -143,7 +147,9 @@ export class CorrectionMenu {
       text-overflow: ellipsis;
     `;
 
-    item.addEventListener('mouseenter', () => this.highlightItem(item));
+    item.addEventListener('mouseenter', () => {
+      this.highlightItem(item);
+    });
     item.addEventListener('click', (e) => {
       e.stopPropagation();
       onClick();
@@ -187,8 +193,8 @@ export class CorrectionMenu {
       }
       if (top < 8) top = 8;
 
-      this.menu.style.left = `${left + window.scrollX}px`;
-      this.menu.style.top = `${top + window.scrollY}px`;
+      this.menu.style.left = String(left + window.scrollX) + 'px';
+      this.menu.style.top = String(top + window.scrollY) + 'px';
     });
   }
 
@@ -207,24 +213,30 @@ export class CorrectionMenu {
 
       if (!this.menu) return;
 
-      const items = Array.from(this.menu.querySelectorAll('[role="menuitem"]')) as HTMLDivElement[];
+      const items = Array.from(this.menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+        (el): el is HTMLDivElement => el instanceof HTMLDivElement,
+      );
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         this.focusedIndex = Math.min(this.focusedIndex + 1, items.length - 1);
-        this.highlightItem(items[this.focusedIndex]!);
+        const item = items[this.focusedIndex];
+        if (item) this.highlightItem(item);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         this.focusedIndex = Math.max(this.focusedIndex - 1, 0);
-        this.highlightItem(items[this.focusedIndex]!);
+        const item = items[this.focusedIndex];
+        if (item) this.highlightItem(item);
       } else if (e.key === 'Home') {
         e.preventDefault();
         this.focusedIndex = 0;
-        this.highlightItem(items[0]!);
+        const item = items[0];
+        if (item) this.highlightItem(item);
       } else if (e.key === 'End') {
         e.preventDefault();
         this.focusedIndex = items.length - 1;
-        this.highlightItem(items[items.length - 1]!);
+        const item = items[items.length - 1];
+        if (item) this.highlightItem(item);
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         items[this.focusedIndex]?.click();
@@ -234,7 +246,11 @@ export class CorrectionMenu {
 
     // Close on outside click
     this.clickHandler = (e: MouseEvent) => {
-      if (this.menu && !this.menu.contains(e.target as Node) && !this.host.contains(e.target as Node)) {
+      if (
+        this.menu &&
+        !this.menu.contains(e.target as Node) &&
+        !this.host.contains(e.target as Node)
+      ) {
         this.close();
       }
     };
@@ -256,7 +272,9 @@ export class CorrectionMenu {
   private highlightItem(item: HTMLDivElement): void {
     if (!this.menu) return;
 
-    const items = Array.from(this.menu.querySelectorAll('[role="menuitem"]')) as HTMLDivElement[];
+    const items = Array.from(this.menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+      (el): el is HTMLDivElement => el instanceof HTMLDivElement,
+    );
     for (const el of items) {
       el.style.background = '';
       el.style.color = '#1e293b';
@@ -275,8 +293,8 @@ export class CorrectionMenu {
    */
   private focusFirstItem(): void {
     if (!this.menu) return;
-    const first = this.menu.querySelector('[role="menuitem"]') as HTMLDivElement;
-    if (first) {
+    const first = this.menu.querySelector<HTMLElement>('[role="menuitem"]');
+    if (first instanceof HTMLDivElement) {
       this.highlightItem(first);
     }
   }
@@ -343,7 +361,15 @@ export class CorrectionMenu {
  * Hit-tests against underlined words and opens the correction menu.
  */
 export function createContextMenuHandler(
-  getController: () => { currentSession: { fieldKey: string; spans: UnderlineSpan[]; element: EditableFieldElement } | null; enabled: boolean; checkerAvailable: boolean } | null,
+  getController: () => {
+    currentSession: {
+      fieldKey: string;
+      spans: UnderlineSpan[];
+      element: EditableFieldElement;
+    } | null;
+    enabled: boolean;
+    checkerAvailable: boolean;
+  } | null,
   openMenu: (clientX: number, clientY: number) => boolean,
 ): (e: MouseEvent) => void {
   return (e: MouseEvent) => {

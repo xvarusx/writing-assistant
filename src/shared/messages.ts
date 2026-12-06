@@ -203,7 +203,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const SUPPORTED_LANGUAGES = new Set(['auto', 'en', 'fr']);
 const TRANSFORM_ACTIONS = new Set(['make_formal', 'make_concise', 'continue_writing', 'expand']);
-const REWRITE_VARIANTS = new Set(['improve_clarity', 'fix_grammar', 'make_professional', 'shorten', 'expand']);
+const REWRITE_VARIANTS = new Set([
+  'improve_clarity',
+  'fix_grammar',
+  'make_professional',
+  'shorten',
+  'expand',
+]);
 const EMAIL_TONES = new Set(['professional', 'friendly', 'concise']);
 const SPELL_LANGUAGES = new Set(['en', 'fr']);
 const SPELL_FALLBACK_LANGUAGES = new Set(['auto', 'en', 'fr']);

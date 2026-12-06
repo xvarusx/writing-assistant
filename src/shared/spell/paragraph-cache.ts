@@ -3,10 +3,7 @@
  * Uses FNV-1a hash for fast comparison, LRU eviction, and revision-based invalidation.
  */
 
-import type {
-  SpellParagraphResult,
-  SpellingDetectedLanguage,
-} from './types.ts';
+import type { SpellParagraphResult, SpellingDetectedLanguage } from './types.ts';
 
 const MAX_CACHED_FIELDS = 16;
 
@@ -34,7 +31,7 @@ export function computeParagraphKey(
   // Combine text hash with language and revision
   const textHash = fnv1aHash(text);
   const langHash = language === 'en' ? 1 : language === 'fr' ? 2 : 0;
-  return fnv1aHash(`${textHash}:${langHash}:${dictionaryRevision}`);
+  return fnv1aHash(`${String(textHash)}:${String(langHash)}:${String(dictionaryRevision)}`);
 }
 
 /**

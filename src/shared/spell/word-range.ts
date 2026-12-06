@@ -31,11 +31,7 @@ export function getFieldModel(element: EditableFieldElement): FieldTextModel {
 /**
  * Convert absolute offsets to a DOM Range.
  */
-export function createRangeFromOffsets(
-  model: FieldTextModel,
-  start: number,
-  end: number,
-): Range {
+export function createRangeFromOffsets(model: FieldTextModel, start: number, end: number): Range {
   const startPoint = domPointFromOffset(model, start);
   const endPoint = domPointFromOffset(model, end);
 
@@ -64,7 +60,7 @@ export function getWordRects(
 
   // Contenteditable: use Range.getClientRects()
   const range = createRangeFromOffsets(model, start, end);
-  return Array.from(range.getClientRects()) as DOMRectReadOnly[];
+  return Array.from(range.getClientRects());
 }
 
 /**
@@ -96,10 +92,7 @@ export function hitTestWordRanges(
  * Verify that the field text still matches the snapshot.
  * Used before applying a correction to discard stale actions.
  */
-export function verifyTextSnapshot(
-  element: EditableFieldElement,
-  expectedText: string,
-): boolean {
+export function verifyTextSnapshot(element: EditableFieldElement, expectedText: string): boolean {
   const model = getFieldModel(element);
   return model.text === expectedText;
 }

@@ -71,7 +71,12 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
       >
         <div className="flex h-6 items-center gap-2">
           <span className={cn('size-2 shrink-0 rounded-full', tone.dot)} aria-hidden="true" />
-          <span className={cn('min-w-0 flex-1 truncate text-12 font-semibold leading-normal', tone.text)}>
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-12 font-semibold leading-normal',
+              tone.text,
+            )}
+          >
             {kindLabel}
           </span>
           <Button
@@ -120,7 +125,12 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
         </div>
 
         <div className="flex h-8 items-center gap-2">
-          <Button size="xs" className="px-4" onClick={onReplace} disabled={busy || state === 'error'}>
+          <Button
+            size="xs"
+            className="px-4"
+            onClick={onReplace}
+            disabled={busy || state === 'error'}
+          >
             Replace
           </Button>
           <Button

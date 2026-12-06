@@ -77,8 +77,14 @@ export function computePanelPlacement(input: PanelPlacementInput): PanelPlacemen
   if (left > maxLeft) left = maxLeft;
 
   // ---- Visible field bounds (clamped to viewport) -------------------------
-  const visibleTop = Math.max(VIEWPORT_PADDING, Math.min(fieldRect.top, viewport.height - VIEWPORT_PADDING));
-  const visibleBottom = Math.max(VIEWPORT_PADDING, Math.min(fieldRect.bottom, viewport.height - VIEWPORT_PADDING));
+  const visibleTop = Math.max(
+    VIEWPORT_PADDING,
+    Math.min(fieldRect.top, viewport.height - VIEWPORT_PADDING),
+  );
+  const visibleBottom = Math.max(
+    VIEWPORT_PADDING,
+    Math.min(fieldRect.bottom, viewport.height - VIEWPORT_PADDING),
+  );
 
   // ---- Preferred side from midpoint ---------------------------------------
   const fieldCenterY = (fieldRect.top + fieldRect.bottom) / 2;
@@ -107,7 +113,9 @@ export function computePanelPlacement(input: PanelPlacementInput): PanelPlacemen
   // When unmeasured, treat the panel as fitting on any side with positive space
   // so we get a usable maxHeight for it to grow into.
   const hasEnoughSpace = (space: number): boolean =>
-    isUnmeasured ? space >= PANEL_MIN_VISIBLE_HEIGHT : space >= naturalHeight && space >= PANEL_MIN_VISIBLE_HEIGHT;
+    isUnmeasured
+      ? space >= PANEL_MIN_VISIBLE_HEIGHT
+      : space >= naturalHeight && space >= PANEL_MIN_VISIBLE_HEIGHT;
 
   if (hasEnoughSpace(chosenSpace)) {
     // Chosen side fits naturally.

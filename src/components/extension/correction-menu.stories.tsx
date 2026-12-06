@@ -33,11 +33,7 @@ export const Interactive: Story = {
   render: function Render(args) {
     const [activeIndex, setActiveIndex] = React.useState(0);
     return (
-      <CorrectionMenu
-        {...args}
-        activeIndex={activeIndex}
-        onActiveIndexChange={setActiveIndex}
-      />
+      <CorrectionMenu {...args} activeIndex={activeIndex} onActiveIndexChange={setActiveIndex} />
     );
   },
 };

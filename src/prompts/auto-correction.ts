@@ -41,7 +41,7 @@ export function buildAutoCorrectionMessages(
   language: string,
 ): OllamaChatMessage[] {
   const langName = isValidLanguageCode(language) ? getLanguageName(language) : language;
-  
+
   const systemContent = [
     `You are a spelling corrector for ${langName}.`,
     `Correct only obvious spelling errors in the following word.`,
@@ -60,7 +60,7 @@ export function buildAutoCorrectionMessages(
     `Word: "${word.text}"`,
     `Context before: "${word.contextBefore.slice(-20)}"`,
     `Context after: "${word.contextAfter.slice(0, 20)}"`,
-    `Capitalized: ${word.isCapitalized}, All caps: ${word.isAllCaps}`,
+    `Capitalized: ${String(word.isCapitalized)}, All caps: ${String(word.isAllCaps)}`,
   ].join('\n');
 
   return [
@@ -114,7 +114,11 @@ export function validateAutoCorrectionResponse(
   const changed = record['changed'];
   const confidence = record['confidence'];
 
-  if (typeof correctedText !== 'string' || typeof changed !== 'boolean' || typeof confidence !== 'number') {
+  if (
+    typeof correctedText !== 'string' ||
+    typeof changed !== 'boolean' ||
+    typeof confidence !== 'number'
+  ) {
     throw new OllamaClientError(
       'INVALID_RESPONSE',
       'Model response must contain string "correctedText", boolean "changed", and number "confidence".',
@@ -131,11 +135,9 @@ export function validateAutoCorrectionResponse(
   }
 
   if (confidence < 0 || confidence > 1) {
-    throw new OllamaClientError(
-      'INVALID_RESPONSE',
-      'Model confidence must be between 0 and 1.',
-      { retryable: true },
-    );
+    throw new OllamaClientError('INVALID_RESPONSE', 'Model confidence must be between 0 and 1.', {
+      retryable: true,
+    });
   }
 
   // Validate that if changed is true, the text actually differs (case-insensitive check for capitalization)
@@ -144,7 +146,9 @@ export function validateAutoCorrectionResponse(
     // Model may have incorrect changed flag; we'll trust the actual difference
     // but log a warning in development
     if (process.env.NODE_ENV === 'development') {
-      console.warn(`Auto-correction changed flag mismatch: model says ${changed}, actual ${actualChanged}`);
+      console.warn(
+        `Auto-correction changed flag mismatch: model says ${String(changed)}, actual ${String(actualChanged)}`,
+      );
     }
   }
 

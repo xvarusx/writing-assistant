@@ -54,7 +54,10 @@ const InPage = React.forwardRef<HTMLDivElement, InPageProps>(
               className={cn(
                 segment.strong && 'font-medium',
                 segment.mark &&
-                  cn('underline decoration-wavy decoration-2 underline-offset-[5px]', markDecoration[segment.mark]),
+                  cn(
+                    'underline decoration-wavy decoration-2 underline-offset-[5px]',
+                    markDecoration[segment.mark],
+                  ),
               )}
             >
               {segment.text}

@@ -70,7 +70,9 @@ const InContext = React.forwardRef<HTMLDivElement, InContextProps>(
                 <p className="text-11 text-muted-foreground">to me · 09:41</p>
               </div>
             </div>
-            <p className={hostText}>Merci pour ta réactivité, je relis le brouillon cet après-midi.</p>
+            <p className={hostText}>
+              Merci pour ta réactivité, je relis le brouillon cet après-midi.
+            </p>
             <div className="flex flex-wrap items-center gap-2.5">{children}</div>
           </div>
         </div>

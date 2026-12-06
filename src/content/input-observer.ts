@@ -545,7 +545,7 @@ export class InputObserver {
   private readonly handleBeforeInput = (rawEvent: Event): void => {
     if (!this.config.autoCorrectEnabled) return;
     const event = rawEvent as InputEvent;
-    
+
     const target = event.target as EditableFieldElement | null;
     if (!target || !this.isEligibleForAutoCorrect(target)) return;
 
@@ -563,7 +563,7 @@ export class InputObserver {
   private readonly handleInput = (rawEvent: Event): void => {
     if (!this.config.autoCorrectEnabled) return;
     const event = rawEvent as InputEvent;
-    
+
     const target = event.target as EditableFieldElement | null;
     if (!target || !this.isEligibleForAutoCorrect(target)) return;
 
@@ -587,7 +587,7 @@ export class InputObserver {
     const event = rawEvent as CompositionEvent;
     const target = event.target as EditableFieldElement | null;
     if (target) {
-      (target as any).__composing = true;
+      (target as unknown as { __composing: boolean }).__composing = true;
     }
   };
 
@@ -595,7 +595,7 @@ export class InputObserver {
     const event = rawEvent as CompositionEvent;
     const target = event.target as EditableFieldElement | null;
     if (target) {
-      (target as any).__composing = false;
+      (target as unknown as { __composing: boolean }).__composing = false;
       // Check for word boundary after composition ends
       if (this.config.autoCorrectEnabled && this.isEligibleForAutoCorrect(target)) {
         this.scheduleAutoCorrect(target);
@@ -614,15 +614,17 @@ export class InputObserver {
       const excludedTypes = ['password', 'email', 'url', 'number', 'search', 'tel'];
       if (excludedTypes.includes(element.type)) return false;
       if (element.autocomplete === 'off') return false;
-      if (element.spellcheck === false) return false;
+      if (!element.spellcheck) return false;
     }
 
     // Skip fields with special attributes
-    if (element.hasAttribute('data-1p-ignore') ||
-        element.hasAttribute('data-lpignore') ||
-        element.hasAttribute('data-bwignore') ||
-        element.hasAttribute('data-wa-ignore') ||
-        element.hasAttribute('data-writing-assistant-ignore')) {
+    if (
+      element.hasAttribute('data-1p-ignore') ||
+      element.hasAttribute('data-lpignore') ||
+      element.hasAttribute('data-bwignore') ||
+      element.hasAttribute('data-wa-ignore') ||
+      element.hasAttribute('data-writing-assistant-ignore')
+    ) {
       return false;
     }
 
@@ -641,20 +643,15 @@ export class InputObserver {
   }
 
   private scheduleAutoCorrect(element: EditableFieldElement): void {
-    if ((element as any).__composing) return; // Don't interrupt IME composition
-    
-    // Clear existing timer
-    const existingTimer = this.autoCorrectTimers?.get(element);
-    if (existingTimer) clearTimeout(existingTimer);
+    if ((element as unknown as { __composing: boolean }).__composing) return; // Don't interrupt IME composition
 
-    // Initialize timer map if needed
-    if (!this.autoCorrectTimers) {
-      this.autoCorrectTimers = new Map();
-    }
+    // Clear existing timer
+    const existingTimer = this.autoCorrectTimers.get(element);
+    if (existingTimer) clearTimeout(existingTimer);
 
     // Debounce the auto-correction
     const timer = setTimeout(() => {
-      this.autoCorrectTimers?.delete(element);
+      this.autoCorrectTimers.delete(element);
       this.performAutoCorrect(element);
     }, this.config.autoCorrectDebounceMs);
 
@@ -696,8 +693,16 @@ export class InputObserver {
 
   private extractCompletedWord(
     text: string,
-    caretOffset: number
-  ): { word: string; startOffset: number; endOffset: number; isCapitalized: boolean; isAllCaps: boolean; contextBefore: string; contextAfter: string } | null {
+    caretOffset: number,
+  ): {
+    word: string;
+    startOffset: number;
+    endOffset: number;
+    isCapitalized: boolean;
+    isAllCaps: boolean;
+    contextBefore: string;
+    contextAfter: string;
+  } | null {
     // Find the word boundary before the caret
     let end = caretOffset;
     while (end > 0 && /\s/.test(text[end - 1] ?? '')) end--; // Skip trailing whitespace
@@ -707,7 +712,10 @@ export class InputObserver {
     while (start > 0 && !/\s/.test(text[start - 1] ?? '')) start--;
 
     const word = text.slice(start, end);
-    if (word.length < this.config.autoCorrectMinWordLength || word.length > this.config.autoCorrectMaxWordLength) {
+    if (
+      word.length < this.config.autoCorrectMinWordLength ||
+      word.length > this.config.autoCorrectMaxWordLength
+    ) {
       return null;
     }
 

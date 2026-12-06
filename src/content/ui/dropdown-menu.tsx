@@ -13,11 +13,7 @@ const DropdownMenuTrigger = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Trigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Trigger>
 >(({ className, children, ...props }, ref) => (
-  <DropdownMenuPrimitive.Trigger
-    ref={ref}
-    className={className}
-    {...props}
-  >
+  <DropdownMenuPrimitive.Trigger ref={ref} className={className} {...props}>
     {children}
   </DropdownMenuPrimitive.Trigger>
 ));
@@ -30,11 +26,7 @@ const DropdownMenuContent = React.forwardRef<
   const container = usePortalContainer();
   return (
     <DropdownMenuPrimitive.Portal container={container}>
-      <DropdownMenuPrimitive.Content
-        ref={ref}
-        className={className}
-        {...props}
-      >
+      <DropdownMenuPrimitive.Content ref={ref} className={className} {...props}>
         {children}
       </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
@@ -46,12 +38,7 @@ const DropdownMenuItem = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item>
 >(({ className, disabled, ...props }, ref) => (
-  <DropdownMenuPrimitive.Item
-    ref={ref}
-    className={className}
-    disabled={disabled}
-    {...props}
-  />
+  <DropdownMenuPrimitive.Item ref={ref} className={className} disabled={disabled} {...props} />
 ));
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName;
 

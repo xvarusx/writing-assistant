@@ -29,7 +29,12 @@ import {
   isTextEligible,
   type EditableFieldElement,
 } from './field-detector.ts';
-import { writeFieldText, replaceWordAtCaret, buildFieldTextModel, domPointFromOffset } from './field-text.ts';
+import {
+  writeFieldText,
+  replaceWordAtCaret,
+  buildFieldTextModel,
+  domPointFromOffset,
+} from './field-text.ts';
 import { InputObserver } from './input-observer.ts';
 
 export interface CorrectionEngine {
@@ -313,24 +318,29 @@ export class ChromeRuntimeCorrectionTransport implements CorrectionTransport {
       model: params.model,
     };
 
-    const response = await chromeApi.runtime.sendMessage<typeof payload, {
-      ok: boolean;
-      data?: {
-        correctedText: string;
-        changed: boolean;
-        confidence: number;
-        model: string;
-        durationMs: number;
-      };
-      error?: { code: string; message: string; retryable: boolean };
-    }>(payload);
+    const response = await chromeApi.runtime.sendMessage<
+      typeof payload,
+      {
+        ok: boolean;
+        data?: {
+          correctedText: string;
+          changed: boolean;
+          confidence: number;
+          model: string;
+          durationMs: number;
+        };
+        error?: { code: string; message: string; retryable: boolean };
+      }
+    >(payload);
 
     if (!response.ok) {
-      throw Object.assign(new Error(response.error?.message ?? 'Auto-correction failed'), { 
-        serializedError: response.error 
+      throw Object.assign(new Error(response.error?.message ?? 'Auto-correction failed'), {
+        serializedError: response.error,
       });
     }
-    return response.data!;
+    const data = response.data;
+    if (!data) throw new Error('Auto-correction failed: no data');
+    return data;
   }
 }
 
@@ -357,8 +367,12 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       ...(options.onCorrectionApplied ? { onCorrectionApplied: options.onCorrectionApplied } : {}),
       ...(options.onCorrectionUndone ? { onCorrectionUndone: options.onCorrectionUndone } : {}),
       ...(options.onAutoCorrectWord ? { onAutoCorrectWord: options.onAutoCorrectWord } : {}),
-      ...(options.onAutoCorrectionApplied ? { onAutoCorrectionApplied: options.onAutoCorrectionApplied } : {}),
-      ...(options.onAutoCorrectionUndone ? { onAutoCorrectionUndone: options.onAutoCorrectionUndone } : {}),
+      ...(options.onAutoCorrectionApplied
+        ? { onAutoCorrectionApplied: options.onAutoCorrectionApplied }
+        : {}),
+      ...(options.onAutoCorrectionUndone
+        ? { onAutoCorrectionUndone: options.onAutoCorrectionUndone }
+        : {}),
     };
     this.config = {
       enabled: options.enabled ?? true,
@@ -916,7 +930,7 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       this.callbacks.onStatusChange?.({ element, status: 'error', error: serialized });
     }
   }
-  
+
   // ========== Auto-correction methods ==========
 
   private handleAutoCorrectWord(event: {
@@ -931,16 +945,16 @@ export class WritingCorrectionEngine implements CorrectionEngine {
     contextAfter: string;
   }): void {
     const { element } = event;
-    
+
     // Check if auto-correction is enabled
     if (!this.config.autoCorrectEnabled) return;
 
     // A word the user undid must never be corrected again in this session.
     if (this.suppressedWords.has(event.word.toLowerCase())) return;
-    
+
     // Check if element is eligible
     if (!isEligibleField(element, { excludedSelectors: this.config.excludedSelectors })) return;
-    
+
     // Skip if already applying correction
     const state = this.getOrCreateState(element);
     if (state.isApplyingCorrection) return;
@@ -972,10 +986,9 @@ export class WritingCorrectionEngine implements CorrectionEngine {
         }
 
         state.isApplyingCorrection = true;
-        let applied = false;
         try {
           this.observer.runWithoutInputTracking(element, () => {
-            applied = replaceWordAtCaret(
+            replaceWordAtCaret(
               element,
               event.startOffset,
               event.endOffset,
@@ -986,8 +999,6 @@ export class WritingCorrectionEngine implements CorrectionEngine {
         } finally {
           state.isApplyingCorrection = false;
         }
-
-        if (!applied) return;
 
         this.lastAutoCorrection.set(element, {
           originalWord: event.word,
@@ -1037,7 +1048,6 @@ export class WritingCorrectionEngine implements CorrectionEngine {
     const model = buildFieldTextModel(element);
     const start = domPointFromOffset(model, startOffset);
     const end = domPointFromOffset(model, endOffset);
-    if (!start || !end) return;
 
     const range = document.createRange();
     range.setStart(start.node, start.offset);

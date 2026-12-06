@@ -20,7 +20,10 @@ const INTERNAL_WHITESPACE_RE = /\s/;
  * apostrophes are folded to the straight form used by the tokenizer.
  */
 export function normalizeDictionaryKey(word: string): string {
-  return word.normalize('NFC').toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  return word
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'");
 }
 
 /**
@@ -99,10 +102,7 @@ export function buildDictionaryKeySet(words: readonly string[]): Set<string> {
 }
 
 /** Whether a single token is protected by the dictionary. */
-export function isDictionaryProtected(
-  word: string,
-  dictionaryKeys: ReadonlySet<string>,
-): boolean {
+export function isDictionaryProtected(word: string, dictionaryKeys: ReadonlySet<string>): boolean {
   if (dictionaryKeys.size === 0) {
     return false;
   }

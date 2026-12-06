@@ -17,8 +17,9 @@
   visibility: visible;
   opacity: 1;
   transform: scale(1);
-  transition: opacity var(--menu-duration, 150ms) ease-out,
-              transform var(--menu-duration, 150ms) ease-out;
+  transition:
+    opacity var(--menu-duration, 150ms) ease-out,
+    transform var(--menu-duration, 150ms) ease-out;
   transform-origin: var(--menu-transform-origin, bottom);
 }
 
@@ -31,7 +32,9 @@
 .menu-animating-out {
   opacity: 0;
   transform: scale(0.95);
-  transition: opacity 100ms ease-in, transform 100ms ease-in;
+  transition:
+    opacity 100ms ease-in,
+    transform 100ms ease-in;
 }
 
 @media (prefers-reduced-motion: reduce) {

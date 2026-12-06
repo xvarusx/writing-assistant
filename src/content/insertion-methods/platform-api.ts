@@ -14,8 +14,7 @@ export function createInsertTextApiMethod(priority = 3): InsertionMethod {
   return {
     type: 'INSERT_TEXT_API',
     priority,
-    applicable: (context) =>
-      context.element.isConnected && isInputLikeElement(context.element),
+    applicable: (context) => context.element.isConnected && isInputLikeElement(context.element),
     execute: (context) => {
       if (!context.element.isConnected) {
         return Promise.resolve({ success: false, error: 'EDITOR_DETACHED' });

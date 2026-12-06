@@ -11,13 +11,13 @@ import { readFieldText, replaceFieldRange } from '../field-text.ts';
  * Apply a spelling correction.
  * Returns true if the correction was applied successfully.
  */
-export async function applyCorrection(
+export function applyCorrection(
   element: EditableFieldElement,
   start: number,
   end: number,
   suggestion: string,
   expectedText: string,
-): Promise<boolean> {
+): boolean {
   // Verify the field is still connected
   if (!element.isConnected) return false;
 
@@ -55,10 +55,7 @@ export async function applyCorrection(
 /**
  * Verify that a field's text matches an expected snapshot.
  */
-export function verifySnapshot(
-  element: EditableFieldElement,
-  expectedText: string,
-): boolean {
+export function verifySnapshot(element: EditableFieldElement, expectedText: string): boolean {
   return readFieldText(element) === expectedText;
 }
 

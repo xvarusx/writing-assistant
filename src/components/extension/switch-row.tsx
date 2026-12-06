@@ -2,8 +2,7 @@ import * as React from 'react';
 import { cn } from '../../lib/utils.ts';
 import { Switch } from '../ui/switch.tsx';
 
-export interface SwitchRowProps
-  extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'> {
+export interface SwitchRowProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'> {
   label: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;

@@ -10,8 +10,10 @@ export interface Correction {
   hint?: string;
 }
 
-export interface CorrectionMenuProps
-  extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onSelect'> {
+export interface CorrectionMenuProps extends Omit<
+  React.HTMLAttributes<HTMLDivElement>,
+  'onSelect'
+> {
   title: string;
   corrections: Correction[];
   activeIndex?: number;

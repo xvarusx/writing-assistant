@@ -32,11 +32,7 @@ export const Spelling: Story = {
     onChip: fn(),
     menu: {
       title: 'Spelling · 1 of 3',
-      corrections: [
-        { value: 'review', hint: '↵' },
-        { value: 'revise' },
-        { value: 'preview' },
-      ],
+      corrections: [{ value: 'review', hint: '↵' }, { value: 'revise' }, { value: 'preview' }],
       onSelect: fn(),
       onClose: fn(),
       onAddToDictionary: fn(),

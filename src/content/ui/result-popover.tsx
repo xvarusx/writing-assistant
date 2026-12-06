@@ -4,7 +4,11 @@ import { Copy, Globe, Loader2, RotateCw, Square, X } from 'lucide-react';
 import { Button } from '../../components/ui/button.tsx';
 import { cn } from '../../lib/utils.ts';
 import type { ActionContext, ResultError, LanguageCode } from '../../shared/types.ts';
-import { getLanguageDirection, isValidLanguageCode, SUPPORTED_LANGUAGES } from '../../shared/languages.ts';
+import {
+  getLanguageDirection,
+  isValidLanguageCode,
+  SUPPORTED_LANGUAGES,
+} from '../../shared/languages.ts';
 
 export type ResultActionType = 'summarize' | 'explain' | 'translate' | 'rewrite' | 'custom_prompt';
 
@@ -69,8 +73,12 @@ export function ResultPopover({
   onLanguageChange,
 }: ResultPopoverProps): React.JSX.Element | null {
   const popoverRef = React.useRef<HTMLDivElement>(null);
-  const [animationPhase, setAnimationPhase] = React.useState<'hidden' | 'positioning' | 'animating' | 'visible' | 'closing'>('hidden');
-  const [computedPosition, setComputedPosition] = React.useState<{ x: number; y: number } | null>(null);
+  const [animationPhase, setAnimationPhase] = React.useState<
+    'hidden' | 'positioning' | 'animating' | 'visible' | 'closing'
+  >('hidden');
+  const [computedPosition, setComputedPosition] = React.useState<{ x: number; y: number } | null>(
+    null,
+  );
 
   const reducedMotion = prefersReducedMotion();
 
@@ -144,17 +152,17 @@ export function ResultPopover({
     }
     const popover = popoverRef.current;
     if (!popover) return;
-    
+
     const handleAnimationEnd = () => {
       popover.removeEventListener('animationend', handleAnimationEnd);
       popover.removeEventListener('transitionend', handleAnimationEnd);
       setAnimationPhase('hidden');
       onClose();
     };
-    
+
     popover.addEventListener('animationend', handleAnimationEnd);
     popover.addEventListener('transitionend', handleAnimationEnd);
-    
+
     return () => {
       popover.removeEventListener('animationend', handleAnimationEnd);
       popover.removeEventListener('transitionend', handleAnimationEnd);
@@ -172,7 +180,7 @@ export function ResultPopover({
     actionContext.fieldIsEditable && hasContent && !streaming && !actionContext.truncated;
 
   // Build dynamic language options from SUPPORTED_LANGUAGES
-  const targetLanguageOptions = SUPPORTED_LANGUAGES.map(lang => ({
+  const targetLanguageOptions = SUPPORTED_LANGUAGES.map((lang) => ({
     value: lang.code,
     label: `${lang.nativeName} (${lang.name})`,
   }));
@@ -183,9 +191,10 @@ export function ResultPopover({
 
   // Determine CSS classes based on animation phase
   const getPopoverClasses = () => {
-    const base = 'fixed z-50 flex w-[360px] max-w-[calc(100vw-20px)] flex-col rounded-xl border border-border bg-popover text-popover-foreground shadow-xl';
+    const base =
+      'fixed z-50 flex w-[360px] max-w-[calc(100vw-20px)] flex-col rounded-xl border border-border bg-popover text-popover-foreground shadow-xl';
     const reduced = reducedMotion ? 'menu-reduced-motion' : '';
-    
+
     switch (animationPhase) {
       case 'positioning':
         return cn(base, 'menu-positioned', reduced);
@@ -252,7 +261,11 @@ export function ResultPopover({
               className="h-8 w-full appearance-none rounded-sm border border-input bg-background pl-2.5 pr-8 text-12 text-foreground transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/35"
             >
               {targetLanguageOptions.map((option) => (
-                <option key={option.value} value={option.value} dir={getDirection(option.value as LanguageCode)}>
+                <option
+                  key={option.value}
+                  value={option.value}
+                  dir={getDirection(option.value as LanguageCode)}
+                >
                   {option.label}
                 </option>
               ))}
@@ -304,7 +317,11 @@ export function ResultPopover({
                       className="h-8 w-full rounded-sm border border-input bg-background px-2.5 text-12 text-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/35"
                     >
                       {targetLanguageOptions.map((option) => (
-                        <option key={option.value} value={option.value} dir={getDirection(option.value as LanguageCode)}>
+                        <option
+                          key={option.value}
+                          value={option.value}
+                          dir={getDirection(option.value as LanguageCode)}
+                        >
                           {option.label}
                         </option>
                       ))}
@@ -314,7 +331,13 @@ export function ResultPopover({
               </div>
             </div>
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="outline" onClick={() => { setAnimationPhase('closing'); }}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setAnimationPhase('closing');
+                }}
+              >
                 Dismiss
               </Button>
               {error.retryable ? (
@@ -404,7 +427,14 @@ export function ResultPopover({
             Replace
           </Button>
         ) : null}
-        <Button size="sm" variant="ghost" onClick={() => { setAnimationPhase('closing'); }} className="ml-auto">
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setAnimationPhase('closing');
+          }}
+          className="ml-auto"
+        >
           Close
         </Button>
       </div>

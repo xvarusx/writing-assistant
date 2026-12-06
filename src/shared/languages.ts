@@ -9,9 +9,27 @@ export interface SupportedLanguage {
   direction: 'ltr' | 'rtl';
 }
 
-export type LanguageCode = 
-  | 'en' | 'es' | 'zh' | 'hi' | 'fr' | 'ar' | 'bn' | 'pt' | 'ru' | 'ur'
-  | 'id' | 'de' | 'ja' | 'mr' | 'te' | 'tr' | 'ta' | 'vi' | 'ko' | 'it';
+export type LanguageCode =
+  | 'en'
+  | 'es'
+  | 'zh'
+  | 'hi'
+  | 'fr'
+  | 'ar'
+  | 'bn'
+  | 'pt'
+  | 'ru'
+  | 'ur'
+  | 'id'
+  | 'de'
+  | 'ja'
+  | 'mr'
+  | 'te'
+  | 'tr'
+  | 'ta'
+  | 'vi'
+  | 'ko'
+  | 'it';
 
 export const SUPPORTED_LANGUAGES: readonly SupportedLanguage[] = [
   { code: 'en', name: 'English', nativeName: 'English', direction: 'ltr' },
@@ -50,7 +68,7 @@ export const ALL_TARGET_LANGUAGES = SUPPORTED_LANGUAGES;
  * Check if a language code is valid
  */
 export function isValidLanguageCode(code: string): code is LanguageCode {
-  return SUPPORTED_LANGUAGES.some(lang => lang.code === code);
+  return SUPPORTED_LANGUAGES.some((lang) => lang.code === code);
 }
 
 /**
@@ -64,7 +82,7 @@ export function isValidSourceLanguage(code: string): code is LanguageCode | 'aut
  * Get language by code
  */
 export function getLanguage(code: LanguageCode): SupportedLanguage | undefined {
-  return SUPPORTED_LANGUAGES.find(lang => lang.code === code);
+  return SUPPORTED_LANGUAGES.find((lang) => lang.code === code);
 }
 
 /**

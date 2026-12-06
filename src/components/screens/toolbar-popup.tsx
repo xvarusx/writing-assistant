@@ -86,7 +86,9 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
       <header className="flex h-7 items-center gap-2">
         <LogoMark />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-14 font-semibold leading-tight text-foreground">Local Writer</p>
+          <p className="truncate text-14 font-semibold leading-tight text-foreground">
+            Local Writer
+          </p>
           <p
             className={cn(
               'truncate text-11 leading-tight',
@@ -95,7 +97,11 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
               status === 'disconnected' && 'text-destructive',
             )}
           >
-            {status === 'connected' ? 'Connected' : status === 'connecting' ? 'Connecting…' : 'Disconnected'}
+            {status === 'connected'
+              ? 'Connected'
+              : status === 'connecting'
+                ? 'Connecting…'
+                : 'Disconnected'}
           </p>
         </div>
         <Button

@@ -34,8 +34,7 @@ const fieldBadgeVariants = cva(
 );
 
 export interface FieldBadgeProps
-  extends React.HTMLAttributes<HTMLSpanElement>,
-    VariantProps<typeof fieldBadgeVariants> {
+  extends React.HTMLAttributes<HTMLSpanElement>, VariantProps<typeof fieldBadgeVariants> {
   /** Show the status dot. Defaults to true. */
   dot?: boolean;
 }
@@ -43,7 +42,9 @@ export interface FieldBadgeProps
 const FieldBadge = React.forwardRef<HTMLSpanElement, FieldBadgeProps>(
   ({ className, tone, dot = true, children, ...props }, ref) => (
     <span ref={ref} className={cn(fieldBadgeVariants({ tone }), className)} {...props}>
-      {dot ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" /> : null}
+      {dot ? (
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+      ) : null}
       <span className="truncate">{children}</span>
     </span>
   ),

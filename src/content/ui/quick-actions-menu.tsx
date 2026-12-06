@@ -63,8 +63,12 @@ export function QuickActionsMenu({
   const menuRef = React.useRef<HTMLDivElement>(null);
   const rewriteButtonRef = React.useRef<HTMLButtonElement>(null);
   const [submenuOpen, setSubmenuOpen] = React.useState(false);
-  const [animationPhase, setAnimationPhase] = React.useState<'hidden' | 'positioning' | 'animating' | 'visible' | 'closing'>('hidden');
-  const [computedPosition, setComputedPosition] = React.useState<{ x: number; y: number } | null>(null);
+  const [animationPhase, setAnimationPhase] = React.useState<
+    'hidden' | 'positioning' | 'animating' | 'visible' | 'closing'
+  >('hidden');
+  const [computedPosition, setComputedPosition] = React.useState<{ x: number; y: number } | null>(
+    null,
+  );
   const stateMap = React.useMemo(
     () => new Map(itemStates.map((item) => [item.id, item])),
     [itemStates],
@@ -137,17 +141,17 @@ export function QuickActionsMenu({
     // Animation is closing - wait for it to complete
     const menu = menuRef.current;
     if (!menu) return;
-    
+
     const handleAnimationEnd = () => {
       menu.removeEventListener('animationend', handleAnimationEnd);
       menu.removeEventListener('transitionend', handleAnimationEnd);
       setAnimationPhase('hidden');
       onClose();
     };
-    
+
     menu.addEventListener('animationend', handleAnimationEnd);
     menu.addEventListener('transitionend', handleAnimationEnd);
-    
+
     return () => {
       menu.removeEventListener('animationend', handleAnimationEnd);
       menu.removeEventListener('transitionend', handleAnimationEnd);
@@ -309,9 +313,10 @@ export function QuickActionsMenu({
 
   // Determine CSS classes based on animation phase
   const getMenuClasses = () => {
-    const base = 'fixed z-50 w-[220px] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl';
+    const base =
+      'fixed z-50 w-[220px] rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl';
     const reduced = reducedMotion ? 'menu-reduced-motion' : '';
-    
+
     switch (animationPhase) {
       case 'positioning':
         return cn(base, 'menu-positioned', reduced);

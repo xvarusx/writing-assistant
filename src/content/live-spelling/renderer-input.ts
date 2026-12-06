@@ -107,14 +107,40 @@ export class InputRenderer {
 
     // Copy all relevant text and layout properties
     const properties = [
-      'font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch',
-      'font-variant', 'font-kerning', 'font-feature-settings', 'font-variation-settings',
-      'line-height', 'letter-spacing', 'word-spacing', 'text-transform',
-      'text-indent', 'text-align', 'direction', 'unicode-bidi',
-      'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-      'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
-      'box-sizing', 'width', 'height', 'min-width', 'min-height',
-      'white-space', 'word-break', 'overflow-wrap', 'tab-size',
+      'font-family',
+      'font-size',
+      'font-weight',
+      'font-style',
+      'font-stretch',
+      'font-variant',
+      'font-kerning',
+      'font-feature-settings',
+      'font-variation-settings',
+      'line-height',
+      'letter-spacing',
+      'word-spacing',
+      'text-transform',
+      'text-indent',
+      'text-align',
+      'direction',
+      'unicode-bidi',
+      'padding-top',
+      'padding-right',
+      'padding-bottom',
+      'padding-left',
+      'border-top-width',
+      'border-right-width',
+      'border-bottom-width',
+      'border-left-width',
+      'box-sizing',
+      'width',
+      'height',
+      'min-width',
+      'min-height',
+      'white-space',
+      'word-break',
+      'overflow-wrap',
+      'tab-size',
     ];
 
     for (const prop of properties) {
@@ -123,11 +149,11 @@ export class InputRenderer {
 
     // Force width/height to match field's content box
     const rect = this.field.getBoundingClientRect();
-    this.mirror.style.width = `${rect.width}px`;
-    this.mirror.style.height = `${rect.height}px`;
+    this.mirror.style.width = String(rect.width) + 'px';
+    this.mirror.style.height = String(rect.height) + 'px';
 
     // Match scroll position
-    this.mirror.style.transform = `translate(-${this.field.scrollLeft}px, -${this.field.scrollTop}px)`;
+    this.mirror.style.transform = `translate(-${String(this.field.scrollLeft)}px, -${String(this.field.scrollTop)}px)`;
   }
 
   /**
@@ -135,17 +161,17 @@ export class InputRenderer {
    */
   private syncPosition(): void {
     const rect = this.field.getBoundingClientRect();
-    this.host.style.top = `${rect.top + window.scrollY}px`;
-    this.host.style.left = `${rect.left + window.scrollX}px`;
-    this.host.style.width = `${rect.width}px`;
-    this.host.style.height = `${rect.height}px`;
+    this.host.style.top = String(rect.top + window.scrollY) + 'px';
+    this.host.style.left = String(rect.left + window.scrollX) + 'px';
+    this.host.style.width = String(rect.width) + 'px';
+    this.host.style.height = String(rect.height) + 'px';
   }
 
   /**
    * Sync scroll position.
    */
   private syncScroll(): void {
-    this.mirror.style.transform = `translate(-${this.field.scrollLeft}px, -${this.field.scrollTop}px)`;
+    this.mirror.style.transform = `translate(-${String(this.field.scrollLeft)}px, -${String(this.field.scrollTop)}px)`;
   }
 
   /**
@@ -191,7 +217,7 @@ export class InputRenderer {
     const underlines = this.mirror.querySelectorAll('.spell-underline');
     for (const underline of underlines) {
       const clientRects = underline.getClientRects();
-      rects.push(Array.from(clientRects) as DOMRectReadOnly[]);
+      rects.push(Array.from(clientRects));
     }
 
     return rects;

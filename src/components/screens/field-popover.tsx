@@ -48,7 +48,10 @@ const FieldPopover = React.forwardRef<HTMLDivElement, FieldPopoverProps>(
             className,
           )}
         >
-          <SuggestionCard {...props.card} className={cn('w-[336px] max-w-full', props.card.className)} />
+          <SuggestionCard
+            {...props.card}
+            className={cn('w-[336px] max-w-full', props.card.className)}
+          />
         </div>
       );
     }

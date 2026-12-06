@@ -140,4 +140,3 @@ export function initInsertionRuntime(options: InsertionRuntimeOptions): Insertio
     stop,
   };
 }
-

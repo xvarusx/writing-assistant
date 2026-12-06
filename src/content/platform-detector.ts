@@ -21,11 +21,7 @@ export const GMAIL_PLATFORM: WebmailPlatform = {
 
 export const OUTLOOK_PLATFORM: WebmailPlatform = {
   name: 'outlook',
-  hostnamePatterns: [
-    'outlook.live.com',
-    'outlook.office.com',
-    'outlook.office365.com',
-  ],
+  hostnamePatterns: ['outlook.live.com', 'outlook.office.com', 'outlook.office365.com'],
   domMarkers: [
     '[data-outlook-editor] [contenteditable="true"]',
     '[data-outlook-editor]',
@@ -82,12 +78,7 @@ export const GENERIC_PLATFORM: WebmailPlatform = {
   hostnamePatterns: [],
   domMarkers: [],
   iframeSelectors: [],
-  insertionMethodPriority: [
-    'EXEC_COMMAND',
-    'INSERT_TEXT_API',
-    'DOM_MANIPULATION',
-    'CLIPBOARD',
-  ],
+  insertionMethodPriority: ['EXEC_COMMAND', 'INSERT_TEXT_API', 'DOM_MANIPULATION', 'CLIPBOARD'],
   frameCommunicationStrategy: 'direct',
 };
 
@@ -100,7 +91,10 @@ export const WEBMAIL_PLATFORMS: readonly WebmailPlatform[] = [
 ];
 
 export function normalizeHostname(hostname: string): string {
-  return hostname.trim().toLowerCase().replace(/^www\./, '');
+  return hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./, '');
 }
 
 export function matchesHostname(hostname: string, patterns: readonly string[]): boolean {
@@ -119,7 +113,10 @@ export function matchesHostname(hostname: string, patterns: readonly string[]): 
  * the supported webmail services (callers then use the generic adapter).
  */
 export function detectPlatform(hostname: string): WebmailPlatform | null {
-  return WEBMAIL_PLATFORMS.find((platform) => matchesHostname(hostname, platform.hostnamePatterns)) ?? null;
+  return (
+    WEBMAIL_PLATFORMS.find((platform) => matchesHostname(hostname, platform.hostnamePatterns)) ??
+    null
+  );
 }
 
 export function detectPlatformForDocument(document: Document): WebmailPlatform | null {

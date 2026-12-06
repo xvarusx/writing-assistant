@@ -50,10 +50,7 @@ import { initInsertionRuntime } from './insertion-runtime.ts';
  */
 const MAX_SUGGESTION_TEXT_LENGTH = 5000;
 
-function toEngineConfig(
-  settings: ExtensionSettings,
-  personalDictionary: readonly string[],
-) {
+function toEngineConfig(settings: ExtensionSettings, personalDictionary: readonly string[]) {
   return {
     enabled: settings.enabled,
     mode: settings.correctionMode,
@@ -355,8 +352,9 @@ async function initContentScript(): Promise<void> {
   const iconRenderer = new SuggestionIconRenderer();
 
   // Expose icon surface predicate for outside-click exemption in SuggestionUI
-  (window as unknown as { __LW_ICON_SURFACE__?: (node: Node) => boolean }).__LW_ICON_SURFACE__ = (node) =>
-    iconRenderer.contains(node);
+  (window as unknown as { __LW_ICON_SURFACE__?: (node: Node) => boolean }).__LW_ICON_SURFACE__ = (
+    node,
+  ) => iconRenderer.contains(node);
 
   engine.start();
 
@@ -583,8 +581,7 @@ async function initContentScript(): Promise<void> {
         }
         case 'translate': {
           const detected = detectLanguage(context.sourceText);
-          const previouslyFailed =
-            translateDetectionRetries.get(element) === context.sourceText;
+          const previouslyFailed = translateDetectionRetries.get(element) === context.sourceText;
           let sourceLanguage: SupportedLanguage;
           if (detected === 'unknown') {
             if (!previouslyFailed) {
@@ -602,7 +599,8 @@ async function initContentScript(): Promise<void> {
           } else {
             sourceLanguage = detected;
           }
-          const targetLanguage = context.selectedLanguage ?? resolveTargetLanguage(context.sourceText);
+          const targetLanguage =
+            context.selectedLanguage ?? resolveTargetLanguage(context.sourceText);
           const response = await chromeApi.runtime.sendMessage<
             {
               type: 'TRANSLATE_TEXT';
@@ -993,10 +991,7 @@ async function initContentScript(): Promise<void> {
   /** Single visibility predicate combining pointer, focus, and panel state. */
   function keepIconVisible(): boolean {
     return (
-      iconRenderer.isFocused() ||
-      iconRenderer.isPointerOver() ||
-      ui.isPanelFocused() ||
-      ui.isOpen()
+      iconRenderer.isFocused() || iconRenderer.isPointerOver() || ui.isPanelFocused() || ui.isOpen()
     );
   }
 
@@ -1172,10 +1167,7 @@ async function initContentScript(): Promise<void> {
           liveSpelling.controller.updateConfig(nextSettings);
           insertion.updateConfig(nextSettings);
 
-          const wasExcluded = isDomainExcluded(
-            location.hostname,
-            previousSettings.excludedDomains,
-          );
+          const wasExcluded = isDomainExcluded(location.hostname, previousSettings.excludedDomains);
           const isExcluded = isCurrentSiteExcluded();
           if (!wasExcluded && isExcluded) {
             cancelAllSuggestionRequests();
@@ -1195,9 +1187,7 @@ async function initContentScript(): Promise<void> {
         }
 
         if (changes['personalDictionary']) {
-          personalDictionary = sanitizePersonalDictionary(
-            changes['personalDictionary'].newValue,
-          );
+          personalDictionary = sanitizePersonalDictionary(changes['personalDictionary'].newValue);
           engine.updateConfig({ personalDictionary });
           liveSpelling.controller.updateDictionary(personalDictionary);
         }

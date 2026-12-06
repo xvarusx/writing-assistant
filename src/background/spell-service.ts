@@ -14,7 +14,11 @@ import {
 } from '../shared/dictionary.ts';
 import { paragraphCache } from '../shared/spell/paragraph-cache.ts';
 import { tokenize, splitParagraphs } from '../shared/spell/tokenizer.ts';
-import { detectParagraphLanguage, computeDominantLanguage, resolveParagraphLanguage } from '../shared/spell/language.ts';
+import {
+  detectParagraphLanguage,
+  computeDominantLanguage,
+  resolveParagraphLanguage,
+} from '../shared/spell/language.ts';
 import type {
   SpellParagraphResult,
   SpellCheckedWord,
@@ -282,11 +286,13 @@ export async function handleSpellCheck(
     const langResult = detectParagraphLanguage(para.text);
 
     // Resolve effective language
-    const dominantSoFar = computeDominantLanguage(results.map(r => ({
-      language: r.language,
-      scores: { en: 0, fr: 0 },
-      charSignals: { en: 0, fr: 0 },
-    })));
+    const dominantSoFar = computeDominantLanguage(
+      results.map((r) => ({
+        language: r.language,
+        scores: { en: 0, fr: 0 },
+        charSignals: { en: 0, fr: 0 },
+      })),
+    );
 
     const effectiveLang = resolveParagraphLanguage(langResult, dominantSoFar, defaultLanguage);
 

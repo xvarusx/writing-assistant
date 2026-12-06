@@ -1,6 +1,19 @@
-import { DEFAULT_SETTINGS, DEFAULT_TRANSLATION_SETTINGS, DEFAULT_AUTO_CORRECTION_SETTINGS } from './default.ts';
+import {
+  DEFAULT_SETTINGS,
+  DEFAULT_TRANSLATION_SETTINGS,
+  DEFAULT_AUTO_CORRECTION_SETTINGS,
+} from './default.ts';
 import { sanitizeExcludedDomains } from './domains.ts';
-import type { ExtensionSettings, SupportedLanguage, CorrectionMode, RewriteOptionId, SavedPromptTemplate, TranslationSettings, AutoCorrectionSettings, LanguageCode } from './types.ts';
+import type {
+  ExtensionSettings,
+  SupportedLanguage,
+  CorrectionMode,
+  RewriteOptionId,
+  SavedPromptTemplate,
+  TranslationSettings,
+  AutoCorrectionSettings,
+  LanguageCode,
+} from './types.ts';
 
 const DEBOUNCE_RANGE = { min: 0, max: 10_000 } as const;
 const MIN_TEXT_LENGTH_RANGE = { min: 1, max: 500 } as const;
@@ -18,8 +31,26 @@ function isValidSupportedLanguage(value: unknown): value is SupportedLanguage {
 
 function isValidLanguageCode(value: string): value is LanguageCode {
   const validCodes: LanguageCode[] = [
-    'en', 'es', 'zh', 'hi', 'fr', 'ar', 'bn', 'pt', 'ru', 'ur',
-    'id', 'de', 'ja', 'mr', 'te', 'tr', 'ta', 'vi', 'ko', 'it'
+    'en',
+    'es',
+    'zh',
+    'hi',
+    'fr',
+    'ar',
+    'bn',
+    'pt',
+    'ru',
+    'ur',
+    'id',
+    'de',
+    'ja',
+    'mr',
+    'te',
+    'tr',
+    'ta',
+    'vi',
+    'ko',
+    'it',
   ];
   return validCodes.includes(value as LanguageCode);
 }
@@ -134,13 +165,23 @@ function sanitizeTranslationSettings(value: unknown): TranslationSettings {
   }
   const r = value as Record<string, unknown>;
   return {
-    sourceLanguage: isValidSupportedLanguage(r.sourceLanguage) ? r.sourceLanguage : DEFAULT_TRANSLATION_SETTINGS.sourceLanguage,
-    targetLanguage: isValidLanguageCode(r.targetLanguage as string) ? r.targetLanguage as LanguageCode : DEFAULT_TRANSLATION_SETTINGS.targetLanguage,
-    recentlyUsedTargets: Array.isArray(r.recentlyUsedTargets) 
-      ? r.recentlyUsedTargets.filter((v): v is LanguageCode => typeof v === 'string' && isValidLanguageCode(v)).slice(0, 5)
+    sourceLanguage: isValidSupportedLanguage(r.sourceLanguage)
+      ? r.sourceLanguage
+      : DEFAULT_TRANSLATION_SETTINGS.sourceLanguage,
+    targetLanguage: isValidLanguageCode(r.targetLanguage as string)
+      ? (r.targetLanguage as LanguageCode)
+      : DEFAULT_TRANSLATION_SETTINGS.targetLanguage,
+    recentlyUsedTargets: Array.isArray(r.recentlyUsedTargets)
+      ? r.recentlyUsedTargets
+          .filter((v): v is LanguageCode => typeof v === 'string' && isValidLanguageCode(v))
+          .slice(0, 5)
       : DEFAULT_TRANSLATION_SETTINGS.recentlyUsedTargets,
     perSiteOverrides: (() => {
-      if (typeof r.perSiteOverrides !== 'object' || r.perSiteOverrides === null || Array.isArray(r.perSiteOverrides)) {
+      if (
+        typeof r.perSiteOverrides !== 'object' ||
+        r.perSiteOverrides === null ||
+        Array.isArray(r.perSiteOverrides)
+      ) {
         return {};
       }
       const result: Record<string, LanguageCode> = {};
@@ -152,7 +193,10 @@ function sanitizeTranslationSettings(value: unknown): TranslationSettings {
       }
       return result;
     })(),
-    showDetectedLanguage: typeof r.showDetectedLanguage === 'boolean' ? r.showDetectedLanguage : DEFAULT_TRANSLATION_SETTINGS.showDetectedLanguage,
+    showDetectedLanguage:
+      typeof r.showDetectedLanguage === 'boolean'
+        ? r.showDetectedLanguage
+        : DEFAULT_TRANSLATION_SETTINGS.showDetectedLanguage,
   };
 }
 
@@ -163,20 +207,46 @@ function sanitizeAutoCorrectionSettings(value: unknown): AutoCorrectionSettings 
   const r = value as Record<string, unknown>;
   const perLanguageEnabled: Record<LanguageCode, boolean> = {} as Record<LanguageCode, boolean>;
   const validCodes: LanguageCode[] = [
-    'en', 'es', 'zh', 'hi', 'fr', 'ar', 'bn', 'pt', 'ru', 'ur',
-    'id', 'de', 'ja', 'mr', 'te', 'tr', 'ta', 'vi', 'ko', 'it'
+    'en',
+    'es',
+    'zh',
+    'hi',
+    'fr',
+    'ar',
+    'bn',
+    'pt',
+    'ru',
+    'ur',
+    'id',
+    'de',
+    'ja',
+    'mr',
+    'te',
+    'tr',
+    'ta',
+    'vi',
+    'ko',
+    'it',
   ];
   const perLangEnabledRaw = r.perLanguageEnabled as Record<string, boolean> | undefined;
   for (const code of validCodes) {
-    perLanguageEnabled[code] = typeof perLangEnabledRaw?.[code] === 'boolean' ? perLangEnabledRaw[code] : true;
+    perLanguageEnabled[code] =
+      typeof perLangEnabledRaw?.[code] === 'boolean' ? perLangEnabledRaw[code] : true;
   }
   return {
     enabled: typeof r.enabled === 'boolean' ? r.enabled : DEFAULT_AUTO_CORRECTION_SETTINGS.enabled,
-    ignoreList: Array.isArray(r.ignoreList) 
-      ? r.ignoreList.filter((v): v is string => typeof v === 'string').map(v => v.toLowerCase()).slice(0, 500)
+    ignoreList: Array.isArray(r.ignoreList)
+      ? r.ignoreList
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.toLowerCase())
+          .slice(0, 500)
       : DEFAULT_AUTO_CORRECTION_SETTINGS.ignoreList,
     perSiteDisabled: (() => {
-      if (typeof r.perSiteDisabled === 'object' && r.perSiteDisabled !== null && !Array.isArray(r.perSiteDisabled)) {
+      if (
+        typeof r.perSiteDisabled === 'object' &&
+        r.perSiteDisabled !== null &&
+        !Array.isArray(r.perSiteDisabled)
+      ) {
         const result: Record<string, boolean> = {};
         for (const [key, val] of Object.entries(r.perSiteDisabled as Record<string, unknown>)) {
           const normalizedKey = key.trim().toLowerCase();
@@ -189,7 +259,10 @@ function sanitizeAutoCorrectionSettings(value: unknown): AutoCorrectionSettings 
       return DEFAULT_AUTO_CORRECTION_SETTINGS.perSiteDisabled;
     })(),
     perLanguageEnabled,
-    showHighlight: typeof r.showHighlight === 'boolean' ? r.showHighlight : DEFAULT_AUTO_CORRECTION_SETTINGS.showHighlight,
+    showHighlight:
+      typeof r.showHighlight === 'boolean'
+        ? r.showHighlight
+        : DEFAULT_AUTO_CORRECTION_SETTINGS.showHighlight,
     highlightDurationMs: (() => {
       const num = toFiniteNumber(r.highlightDurationMs);
       if (num === null) return DEFAULT_AUTO_CORRECTION_SETTINGS.highlightDurationMs;
@@ -203,39 +276,49 @@ export function mergeExtensionSettings(raw: unknown): ExtensionSettings {
     return DEFAULT_SETTINGS;
   }
   const r = raw as Record<string, unknown>;
-  
+
   // Migration from legacy en/fr hardcoded settings
   const legacyDefaultLanguage = r.defaultLanguage;
   const legacySupportedLanguages = r.supportedLanguages;
-  const isLegacySettings = 
-    legacyDefaultLanguage === 'en' || legacyDefaultLanguage === 'fr' ||
-    (Array.isArray(legacySupportedLanguages) && 
-     legacySupportedLanguages.length === 2 && 
-     legacySupportedLanguages.includes('en') && 
-     legacySupportedLanguages.includes('fr'));
-  
+  const isLegacySettings =
+    legacyDefaultLanguage === 'en' ||
+    legacyDefaultLanguage === 'fr' ||
+    (Array.isArray(legacySupportedLanguages) &&
+      legacySupportedLanguages.length === 2 &&
+      legacySupportedLanguages.includes('en') &&
+      legacySupportedLanguages.includes('fr'));
+
   let migratedTranslationSettings: TranslationSettings | undefined;
   if (isLegacySettings && !r.translationSettings) {
     const wasFrenchDefault = legacyDefaultLanguage === 'fr';
-    const browserLang = typeof navigator !== 'undefined' ? navigator.language.slice(0, 2).toLowerCase() : 'en';
+    const browserLang =
+      typeof navigator !== 'undefined' ? navigator.language.slice(0, 2).toLowerCase() : 'en';
     const isBrowserSupported = isValidLanguageCode(browserLang);
     migratedTranslationSettings = {
       sourceLanguage: 'auto',
-      targetLanguage: wasFrenchDefault ? 'fr' : (isBrowserSupported ? browserLang : 'en'),
+      targetLanguage: wasFrenchDefault ? 'fr' : isBrowserSupported ? browserLang : 'en',
       recentlyUsedTargets: [],
       perSiteOverrides: {},
       showDetectedLanguage: true,
     };
   }
-  
+
   return {
     enabled: sanitizeBoolean(r.enabled, DEFAULT_SETTINGS.enabled),
-    ollamaEndpoint: typeof r.ollamaEndpoint === 'string' ? r.ollamaEndpoint : DEFAULT_SETTINGS.ollamaEndpoint,
+    ollamaEndpoint:
+      typeof r.ollamaEndpoint === 'string' ? r.ollamaEndpoint : DEFAULT_SETTINGS.ollamaEndpoint,
     model: sanitizeModel(r.model, DEFAULT_SETTINGS.model),
     translationModel: sanitizeModel(r.translationModel, DEFAULT_SETTINGS.translationModel),
-    defaultLanguage: isValidSupportedLanguage(r.defaultLanguage) ? r.defaultLanguage : DEFAULT_SETTINGS.defaultLanguage,
-    supportedLanguages: sanitizeStringArray(r.supportedLanguages, DEFAULT_SETTINGS.supportedLanguages) as ExtensionSettings['supportedLanguages'],
-    correctionMode: isValidCorrectionMode(r.correctionMode) ? r.correctionMode : DEFAULT_SETTINGS.correctionMode,
+    defaultLanguage: isValidSupportedLanguage(r.defaultLanguage)
+      ? r.defaultLanguage
+      : DEFAULT_SETTINGS.defaultLanguage,
+    supportedLanguages: sanitizeStringArray(
+      r.supportedLanguages,
+      DEFAULT_SETTINGS.supportedLanguages,
+    ) as ExtensionSettings['supportedLanguages'],
+    correctionMode: isValidCorrectionMode(r.correctionMode)
+      ? r.correctionMode
+      : DEFAULT_SETTINGS.correctionMode,
     debounceMs: sanitizeNumber(r.debounceMs, DEFAULT_SETTINGS.debounceMs, DEBOUNCE_RANGE),
     minTextLength: sanitizeNumber(
       r.minTextLength,
@@ -244,10 +327,7 @@ export function mergeExtensionSettings(raw: unknown): ExtensionSettings {
     ),
     autoCorrectEnabled: sanitizeBoolean(r.autoCorrectEnabled, DEFAULT_SETTINGS.autoCorrectEnabled),
     suggestionsEnabled: sanitizeBoolean(r.suggestionsEnabled, DEFAULT_SETTINGS.suggestionsEnabled),
-    excludedDomains: sanitizeExcludedDomains(
-      r.excludedDomains,
-      DEFAULT_SETTINGS.excludedDomains,
-    ),
+    excludedDomains: sanitizeExcludedDomains(r.excludedDomains, DEFAULT_SETTINGS.excludedDomains),
     excludedSelectors: sanitizeStringArray(r.excludedSelectors, DEFAULT_SETTINGS.excludedSelectors),
     keepAlive: typeof r.keepAlive === 'string' ? r.keepAlive : DEFAULT_SETTINGS.keepAlive,
     numCtx: sanitizeNumber(r.numCtx, DEFAULT_SETTINGS.numCtx, NUM_CTX_RANGE),
@@ -263,7 +343,10 @@ export function mergeExtensionSettings(raw: unknown): ExtensionSettings {
       TIMEOUT_RANGE,
     ),
     // Live spelling settings
-    liveSpellingEnabled: sanitizeBoolean(r.liveSpellingEnabled, DEFAULT_SETTINGS.liveSpellingEnabled),
+    liveSpellingEnabled: sanitizeBoolean(
+      r.liveSpellingEnabled,
+      DEFAULT_SETTINGS.liveSpellingEnabled,
+    ),
     liveSpellingSiteOverrides: sanitizeSiteOverrides(r.liveSpellingSiteOverrides),
     // Webmail insertion settings
     webmailInsertionEnabled: sanitizeBoolean(
@@ -275,7 +358,8 @@ export function mergeExtensionSettings(raw: unknown): ExtensionSettings {
       DEFAULT_SETTINGS.webmailInsertionFallbackNotify,
     ),
     // Translation settings
-    translationSettings: migratedTranslationSettings ?? sanitizeTranslationSettings(r.translationSettings),
+    translationSettings:
+      migratedTranslationSettings ?? sanitizeTranslationSettings(r.translationSettings),
     // Auto-correction settings
     autoCorrectionSettings: sanitizeAutoCorrectionSettings(r.autoCorrectionSettings),
     // Quick Actions Menu settings
@@ -296,7 +380,7 @@ export async function loadSettingsFromStorage(): Promise<ExtensionSettings> {
     if (syncStored.settings) {
       return mergeExtensionSettings(syncStored.settings);
     }
-    
+
     // Fallback: migrate from local storage
     const localStored = await chromeApi.storage.local.get('settings');
     if (localStored.settings) {
@@ -307,7 +391,7 @@ export async function loadSettingsFromStorage(): Promise<ExtensionSettings> {
       await chromeApi.storage.local.remove('settings');
       return migrated;
     }
-    
+
     return DEFAULT_SETTINGS;
   } catch {
     return DEFAULT_SETTINGS;

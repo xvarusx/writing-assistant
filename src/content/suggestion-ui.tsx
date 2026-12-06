@@ -644,8 +644,7 @@ export class SuggestionUI {
       return;
     }
     if (action === 'translate') {
-      context.selectedLanguage =
-        this.options.resolveTargetLanguage?.(context.sourceText) ?? 'en';
+      context.selectedLanguage = this.options.resolveTargetLanguage?.(context.sourceText) ?? 'en';
     }
     if (action === 'rewrite') {
       context.rewriteVariant = extra.variant ?? this.rewriteSubmenuState.lastUsedOption;
@@ -910,9 +909,7 @@ export class SuggestionUI {
   }
 
   private hasNewSurface(): boolean {
-    return (
-      this.menuState.isOpen || this.customPromptState.isOpen || this.resultPopoverState.isOpen
-    );
+    return this.menuState.isOpen || this.customPromptState.isOpen || this.resultPopoverState.isOpen;
   }
 
   private hasLegacyState(): boolean {
@@ -1022,8 +1019,7 @@ export class SuggestionUI {
       return;
     }
     const root = this.reactRoot;
-    const showLegacy =
-      !this.hasNewSurface() && this.hasLegacyState();
+    const showLegacy = !this.hasNewSurface() && this.hasLegacyState();
 
     flushSync(() => {
       root.render(
@@ -1248,12 +1244,7 @@ export class SuggestionUI {
   private async updateErrorPosition(): Promise<void> {
     const reference = this.activeElement;
     const floating = this.container;
-    if (
-      !reference ||
-      !floating ||
-      !reference.isConnected ||
-      this.currentStatus !== 'error'
-    ) {
+    if (!reference || !floating || !reference.isConnected || this.currentStatus !== 'error') {
       return;
     }
 
@@ -1283,10 +1274,7 @@ export class SuggestionUI {
       ],
     });
 
-    if (
-      run !== this.errorPositionRun ||
-      this.activeElement !== reference
-    ) {
+    if (run !== this.errorPositionRun || this.activeElement !== reference) {
       return;
     }
 
@@ -1306,9 +1294,7 @@ export class SuggestionUI {
 
     const fieldRect = this.activeElement.getBoundingClientRect();
     const iconRect = this.options.getIconRect?.() ?? null;
-    const iconCenterX = iconRect
-      ? iconRect.left + iconRect.width / 2
-      : fieldRect.right - 18;
+    const iconCenterX = iconRect ? iconRect.left + iconRect.width / 2 : fieldRect.right - 18;
     const cardWidth = this.container.getBoundingClientRect().width;
     const arrowLeft = Math.min(
       Math.max(iconCenterX - floatingX - 7, 14),

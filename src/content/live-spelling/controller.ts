@@ -9,10 +9,7 @@ import { isDomainExcluded } from '../field-detector.ts';
 import { readFieldText } from '../field-text.ts';
 import { captureSelection } from '../cursor-manager.ts';
 import { nextRequestId } from '../../shared/request-id.ts';
-import {
-  buildDictionaryKeySet,
-  sanitizePersonalDictionary,
-} from '../../shared/dictionary.ts';
+import { buildDictionaryKeySet, sanitizePersonalDictionary } from '../../shared/dictionary.ts';
 import { paragraphCache } from '../../shared/spell/paragraph-cache.ts';
 import type {
   SpellParagraphResult,
@@ -20,7 +17,6 @@ import type {
   SpellingFallbackLanguage,
 } from '../../shared/spell/types.ts';
 import { hitTestWordRanges } from '../../shared/spell/word-range.ts';
-import type { WordRange } from '../../shared/spell/word-range.ts';
 import { InputRenderer } from './renderer-input.ts';
 import { ContentEditableRenderer } from './renderer-ce.ts';
 import { CorrectionMenu } from './menu.ts';
@@ -60,12 +56,12 @@ interface ControllerConfig {
 
 export class LiveSpellingController {
   private config: ControllerConfig;
-  private currentSession: FieldSession | null = null;
+  currentSession: FieldSession | null = null;
   private checkTimer: ReturnType<typeof setTimeout> | null = null;
   private sessionIgnoredWords = new Set<string>();
   private menu: CorrectionMenu | null = null;
-  private enabled = true;
-  private checkerAvailable = true;
+  enabled = true;
+  checkerAvailable = true;
   private noticeShown = false;
   private personalDictionary = new Set<string>();
 
@@ -142,16 +138,16 @@ export class LiveSpellingController {
     this.clearSession();
 
     // Create new session
-    const fieldKey = `field-${nextRequestId()}`;
+    const fieldKey = `field-${String(nextRequestId())}`;
     const text = readFieldText(element);
     const selection = captureSelection(element);
     const caretOffset = selection ? selection.end : text.length;
 
     // Live spelling only supports English and French; map defaultLanguage to valid fallback
     const defaultLang = this.config.settings.defaultLanguage;
-    const fallbackLanguage: 'en' | 'fr' | 'auto' = 
+    const fallbackLanguage: 'en' | 'fr' | 'auto' =
       defaultLang === 'en' || defaultLang === 'fr' ? defaultLang : 'auto';
-    
+
     this.currentSession = {
       fieldKey,
       element,
@@ -217,7 +213,7 @@ export class LiveSpellingController {
     }
 
     this.checkTimer = setTimeout(() => {
-      this.performCheck(element);
+      void this.performCheck(element);
     }, 800); // SPELL_DEBOUNCE_MS
   }
 
@@ -235,10 +231,10 @@ export class LiveSpellingController {
     const requestId = this.currentSession.requestId;
 
     const chromeApi = getChromeApi();
-    if (!chromeApi?.runtime?.sendMessage) return;
+    if (!chromeApi) return;
 
     try {
-      const response = await chromeApi.runtime.sendMessage({
+      const response: unknown = await chromeApi.runtime.sendMessage({
         type: 'SPELL_CHECK',
         requestId,
         fieldKey,
@@ -247,14 +243,25 @@ export class LiveSpellingController {
         defaultLanguage: fallbackLanguage,
       });
 
-      // Discard stale responses
-      if (!this.currentSession || this.currentSession.requestId !== requestId) return;
-      if (!response.ok) {
-        this.handleCheckerUnavailable(response.error?.message);
+      const result = response as {
+        ok: boolean;
+        error?: { message?: string };
+        data: {
+          requestId: number;
+          fieldKey: string;
+          available: boolean;
+          dominantLanguage: SpellingDetectedLanguage;
+          paragraphs: SpellParagraphResult[];
+          error?: string;
+        };
+      };
+
+      if (!result.ok) {
+        this.handleCheckerUnavailable(result.error?.message);
         return;
       }
 
-      this.handleCheckResponse(response.data);
+      this.handleCheckResponse(result.data);
     } catch {
       // Ignore messaging errors
     }
@@ -341,11 +348,7 @@ export class LiveSpellingController {
   /**
    * Handle SPELL_SUGGEST response from background.
    */
-  async handleSuggestResponse(data: {
-    requestId: number;
-    word: string;
-    suggestions: string[];
-  }): Promise<void> {
+  handleSuggestResponse(data: { requestId: number; word: string; suggestions: string[] }): void {
     if (this.menu && this.menu.isOpenForWord(data.word)) {
       this.menu.setSuggestions(data.suggestions);
     }
@@ -374,11 +377,13 @@ export class LiveSpellingController {
     // Clear paragraph cache for this field
     if (this.currentSession) {
       const chromeApi = getChromeApi();
-      if (chromeApi?.runtime?.sendMessage) {
-        chromeApi.runtime.sendMessage({
-          type: 'SPELL_RESET',
-          fieldKey: this.currentSession.fieldKey,
-        }).catch(() => {});
+      if (chromeApi?.runtime.sendMessage) {
+        chromeApi.runtime
+          .sendMessage({
+            type: 'SPELL_RESET',
+            fieldKey: this.currentSession.fieldKey,
+          })
+          .catch(() => {});
       }
       paragraphCache.clearField(this.currentSession.fieldKey);
     }
@@ -404,7 +409,7 @@ export class LiveSpellingController {
   openMenu(clientX: number, clientY: number): boolean {
     if (!this.currentSession || !this.enabled || !this.checkerAvailable) return false;
 
-    const hit = hitTestWordRanges(clientX, clientY, this.currentSession.spans as WordRange[]);
+    const hit = hitTestWordRanges(clientX, clientY, this.currentSession.spans);
     if (!hit) return false;
 
     // Found an underlined word - open menu
@@ -423,11 +428,15 @@ export class LiveSpellingController {
       status: 'open' as const,
     };
     const callbacks = {
-      onSuggestionClick: async (suggestion: string) => {
-        await this.applySuggestion(suggestion);
+      onSuggestionClick: (suggestion: string) => {
+        this.applySuggestion(suggestion);
       },
-      onIgnore: () => this.ignoreWord(hit.word),
-      onAddToDictionary: async () => await this.addToDictionary(hit.word),
+      onIgnore: () => {
+        this.ignoreWord(hit.word);
+      },
+      onAddToDictionary: async () => {
+        await this.addToDictionary(hit.word);
+      },
       onClose: () => {
         this.menu = null;
         // Restore focus to field
@@ -443,13 +452,13 @@ export class LiveSpellingController {
   /**
    * Apply a suggestion correction.
    */
-  private async applySuggestion(suggestion: string): Promise<void> {
+  private applySuggestion(suggestion: string): void {
     if (!this.currentSession || !this.menu) return;
 
     const { element, textSnapshot } = this.currentSession;
     const { start, end } = this.menu.getRange();
 
-    const success = await applyCorrection(element, start, end, suggestion, textSnapshot);
+    const success = applyCorrection(element, start, end, suggestion, textSnapshot);
     if (success) {
       this.closeMenu();
       this.clearRenderedUnderlines();
@@ -476,7 +485,7 @@ export class LiveSpellingController {
    */
   private async addToDictionary(word: string): Promise<void> {
     const chromeApi = getChromeApi();
-    if (!chromeApi?.runtime?.sendMessage) return;
+    if (!chromeApi?.runtime.sendMessage) return;
 
     try {
       await chromeApi.runtime.sendMessage({

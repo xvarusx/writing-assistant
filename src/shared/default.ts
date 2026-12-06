@@ -1,4 +1,10 @@
-import type { ExtensionSettings, OllamaClientConfig, TranslationSettings, AutoCorrectionSettings, LanguageCode } from './types.ts';
+import type {
+  ExtensionSettings,
+  OllamaClientConfig,
+  TranslationSettings,
+  AutoCorrectionSettings,
+  LanguageCode,
+} from './types.ts';
 
 export const DEFAULT_OLLAMA_ENDPOINT = 'http://127.0.0.1:11434';
 export const DEFAULT_MODEL = 'qwen3:4b';
@@ -46,8 +52,26 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   translationModel: DEFAULT_TRANSLATION_MODEL,
   defaultLanguage: 'auto',
   supportedLanguages: [
-    'en', 'es', 'zh', 'hi', 'fr', 'ar', 'bn', 'pt', 'ru', 'ur',
-    'id', 'de', 'ja', 'mr', 'te', 'tr', 'ta', 'vi', 'ko', 'it'
+    'en',
+    'es',
+    'zh',
+    'hi',
+    'fr',
+    'ar',
+    'bn',
+    'pt',
+    'ru',
+    'ur',
+    'id',
+    'de',
+    'ja',
+    'mr',
+    'te',
+    'tr',
+    'ta',
+    'vi',
+    'ko',
+    'it',
   ],
   correctionMode: 'suggestion',
   debounceMs: DEFAULT_DEBOUNCE_MS,

@@ -7,7 +7,11 @@ import { getChromeApi } from '../shared/storage.ts';
 import { sendRuntimeMessage } from '../lib/runtime.ts';
 import { DEFAULT_MODEL, DEFAULT_OLLAMA_ENDPOINT, DEFAULT_SETTINGS } from '../shared/default.ts';
 import type { ExtensionSettings, SupportedLanguage, LanguageCode } from '../shared/types.ts';
-import { SUPPORTED_LANGUAGES, getLanguageName, getLanguageNativeName } from '../shared/languages.ts';
+import {
+  SUPPORTED_LANGUAGES,
+  getLanguageName,
+  getLanguageNativeName,
+} from '../shared/languages.ts';
 import type {
   CheckConnectionResponse,
   DictionaryResponse,
@@ -164,7 +168,10 @@ function OptionsApp(): React.JSX.Element {
     if (!chromeApi?.storage.onChanged) {
       return;
     }
-    const listener = (changes: { [key: string]: chrome.storage.StorageChange }, areaName: string) => {
+    const listener = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      areaName: string,
+    ) => {
       if (areaName === 'sync' && changes['settings']) {
         void sendRuntimeMessage<GetSettingsResponse>({ type: 'GET_SETTINGS' }).then((res) => {
           if (res.ok) {
@@ -192,7 +199,10 @@ function OptionsApp(): React.JSX.Element {
       defaultLanguage: draft.defaultLanguage,
       ollamaEndpoint: draft.ollamaEndpoint.trim() || DEFAULT_OLLAMA_ENDPOINT,
       model: typedModel.trim() || draft.model || DEFAULT_MODEL,
-      translationModel: typedTranslationModel.trim() || draft.translationModel.trim() || DEFAULT_SETTINGS.translationModel,
+      translationModel:
+        typedTranslationModel.trim() ||
+        draft.translationModel.trim() ||
+        DEFAULT_SETTINGS.translationModel,
       debounceMs: draft.debounceMs || 0,
       minTextLength: Math.max(1, draft.minTextLength || 1),
       numCtx: Math.max(512, draft.numCtx || 512),
@@ -707,7 +717,8 @@ function OptionsApp(): React.JSX.Element {
           <TabsContent value="translation" className="flex flex-1 flex-col">
             <SectionLabel>Source language</SectionLabel>
             <p className="mt-2 text-12 leading-normal text-muted-foreground">
-              The language to translate from. Auto-detect will identify the source language automatically.
+              The language to translate from. Auto-detect will identify the source language
+              automatically.
             </p>
             <div className="mt-2.5">
               <Label htmlFor="translation-source-language">Translate from</Label>
@@ -816,7 +827,10 @@ function OptionsApp(): React.JSX.Element {
                       translationSettings: {
                         ...current,
                         targetLanguage: lang,
-                        recentlyUsedTargets: [lang, ...current.recentlyUsedTargets.filter((l) => l !== lang)].slice(0, 5),
+                        recentlyUsedTargets: [
+                          lang,
+                          ...current.recentlyUsedTargets.filter((l) => l !== lang),
+                        ].slice(0, 5),
                       },
                     });
                   }}
@@ -824,7 +838,7 @@ function OptionsApp(): React.JSX.Element {
                   {getLanguageNativeName(lang)} ({getLanguageName(lang)})
                 </Button>
               ))}
-              {(!draft.translationSettings.recentlyUsedTargets.length) && (
+              {!draft.translationSettings.recentlyUsedTargets.length && (
                 <p className="text-12 text-muted-foreground">No recently used languages yet.</p>
               )}
             </div>

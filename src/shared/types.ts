@@ -1,6 +1,24 @@
-export type LanguageCode = 
-  | 'en' | 'es' | 'zh' | 'hi' | 'fr' | 'ar' | 'bn' | 'pt' | 'ru' | 'ur'
-  | 'id' | 'de' | 'ja' | 'mr' | 'te' | 'tr' | 'ta' | 'vi' | 'ko' | 'it';
+export type LanguageCode =
+  | 'en'
+  | 'es'
+  | 'zh'
+  | 'hi'
+  | 'fr'
+  | 'ar'
+  | 'bn'
+  | 'pt'
+  | 'ru'
+  | 'ur'
+  | 'id'
+  | 'de'
+  | 'ja'
+  | 'mr'
+  | 'te'
+  | 'tr'
+  | 'ta'
+  | 'vi'
+  | 'ko'
+  | 'it';
 
 export type SupportedLanguage = 'auto' | LanguageCode;
 
@@ -35,16 +53,16 @@ export interface SerializedError {
 export interface TranslationSettings {
   /** Source language: specific language code or 'auto' for auto-detection */
   sourceLanguage: SupportedLanguage;
-  
+
   /** Target language: specific language code (never 'auto') */
   targetLanguage: LanguageCode;
-  
+
   /** Recently used target languages (for quick access in UI), max 5 */
   recentlyUsedTargets: LanguageCode[];
-  
+
   /** Per-site target language overrides (normalized lowercase hostname -> language code) */
   perSiteOverrides: Record<string, LanguageCode>;
-  
+
   /** Whether to show detected source language in result popover (when auto) */
   showDetectedLanguage: boolean;
 }
@@ -55,19 +73,19 @@ export interface TranslationSettings {
 export interface AutoCorrectionSettings {
   /** Master enable switch (off by default) */
   enabled: boolean;
-  
+
   /** Words that should never be auto-corrected (user-added, lowercase, max 500) */
   ignoreList: string[];
-  
+
   /** Per-site disable list (normalized lowercase hostname -> boolean) */
   perSiteDisabled: Record<string, boolean>;
-  
+
   /** Per-language enablement (default: true for all supported languages) */
   perLanguageEnabled: Record<LanguageCode, boolean>;
-  
+
   /** Whether to show highlight animation on corrected words */
   showHighlight: boolean;
-  
+
   /** Highlight fade duration in ms (default: 1000, range: 500-3000) */
   highlightDurationMs: number;
 }
@@ -260,11 +278,7 @@ export interface ImproveResponse {
  */
 
 export type RewriteOptionId =
-  | 'improve_clarity'
-  | 'fix_grammar'
-  | 'make_professional'
-  | 'shorten'
-  | 'expand';
+  'improve_clarity' | 'fix_grammar' | 'make_professional' | 'shorten' | 'expand';
 
 export interface SavedPromptTemplate {
   id: string;
@@ -356,7 +370,13 @@ export type AnyActionRequest =
   | ExplainTextRequest
   | RewriteTextRequest
   | CustomPromptRequest
-  | { type: 'TRANSLATE_TEXT'; requestId: number; text: string; sourceLanguage: SupportedLanguage; targetLanguage: LanguageCode }
+  | {
+      type: 'TRANSLATE_TEXT';
+      requestId: number;
+      text: string;
+      sourceLanguage: SupportedLanguage;
+      targetLanguage: LanguageCode;
+    }
   | { type: 'IMPROVE_TEXT'; requestId: number; text: string; language: LanguageCode }
   | { type: 'CANCEL_REQUEST'; requestId: number };
 
@@ -376,7 +396,13 @@ export interface ActionContext {
 }
 
 export interface ResultError {
-  code: 'STREAMING_CANCELLED' | 'LANGUAGE_DETECTION_FAILED' | 'CONNECTION_FAILED' | 'MODEL_NOT_FOUND' | 'TIMEOUT' | 'HTTP_ERROR';
+  code:
+    | 'STREAMING_CANCELLED'
+    | 'LANGUAGE_DETECTION_FAILED'
+    | 'CONNECTION_FAILED'
+    | 'MODEL_NOT_FOUND'
+    | 'TIMEOUT'
+    | 'HTTP_ERROR';
   message: string;
   retryable: boolean;
   manualLanguageSelector?: boolean;

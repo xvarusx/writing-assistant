@@ -1,9 +1,5 @@
 import type { EditableFieldElement } from './field-detector.ts';
-import {
-  buildFieldTextModel,
-  domPointFromOffset,
-  offsetFromDomPoint,
-} from './field-text.ts';
+import { buildFieldTextModel, domPointFromOffset, offsetFromDomPoint } from './field-text.ts';
 
 export type SelectionDirection = 'forward' | 'backward' | 'none';
 

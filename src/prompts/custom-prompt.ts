@@ -30,7 +30,7 @@ export function buildCustomPromptMessages(
   contextText?: string,
 ): OllamaChatMessage[] {
   const systemContent = [
-    'You are a helpful AI assistant. Follow the user\'s instruction exactly.',
+    "You are a helpful AI assistant. Follow the user's instruction exactly.",
     'If context text is provided, use it as the input for your task.',
     'If no context text is provided, execute the instruction on its own.',
     'Return ONLY a valid JSON object matching {"response": string}.',
