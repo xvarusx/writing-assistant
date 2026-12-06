@@ -20,7 +20,9 @@ A privacy-first Chrome extension that provides AI-powered writing assistance usi
 
 ## Installation
 
-### 1. Install a local inference server\n\nThe default backend is Ollama. You can also select vLLM, LM Studio or llama.cpp in **Options → Model**. The latter three use an OpenAI-compatible `/v1` API. Default local endpoints are `http://127.0.0.1:8000/v1` (vLLM), `http://127.0.0.1:1234/v1` (LM Studio) and `http://127.0.0.1:8080/v1` (llama.cpp). Enable the server's CORS support for the extension origin when required.
+### 1. Install a local inference server
+
+The default backend is Ollama. You can also select vLLM, LM Studio or llama.cpp in **Options → Model**. The latter three use an OpenAI-compatible `/v1` API. Default local endpoints are `http://127.0.0.1:8000/v1` (vLLM), `http://127.0.0.1:1234/v1` (LM Studio) and `http://127.0.0.1:8080/v1` (llama.cpp). Enable the server's CORS support for the extension origin when required.
 
 ```bash
 # Install Ollama (if not already installed)
@@ -100,7 +102,8 @@ Open the extension → **Options** (or right-click icon → Options):
 | **Enabled** | Master toggle | On |
 | **Correction mode** | `suggestion` (ask first) or `automatic` (apply immediately) | `suggestion` |
 | **Language** | Auto-detect, English, French | `auto` |
-| **Inference provider** | Ollama, vLLM, LM Studio or llama.cpp | `Ollama` |\n| **Server endpoint** | Local server URL; OpenAI-compatible providers use `/v1` | Provider default |
+| **Inference provider** | Ollama, vLLM, LM Studio or llama.cpp | `Ollama` |
+| **Server endpoint** | Local server URL; OpenAI-compatible providers use `/v1` | Provider default |
 | **Model** | Correction model name | `qwen3:4b` |
 | **Debounce delay** | Wait time after typing stops | 1500 ms |
 | **Min text length** | Don't correct shorter text | 20 chars |
