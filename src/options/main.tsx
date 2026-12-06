@@ -169,12 +169,12 @@ function OptionsApp(): React.JSX.Element {
   };
 
   React.useEffect(() => {
-    if (!dirty || saving) return;
+    if (!dirty || saving || error !== null) return;
     const timeout = window.setTimeout(() => {
       void draftController.save();
     }, 700);
     return () => window.clearTimeout(timeout);
-  }, [draft, dirty, saving, draftController]);
+  }, [draft, dirty, saving, error, draftController]);
 
   React.useEffect(() => {
     if (error !== null) {
