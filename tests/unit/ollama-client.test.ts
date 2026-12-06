@@ -82,6 +82,85 @@ describe('OllamaClient.checkConnection', () => {
   });
 });
 
+describe('OpenAI-compatible local inference providers', () => {
+  it('discovers vLLM models through the OpenAI models endpoint', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ data: [{ id: 'local-qwen' }] }),
+    );
+    const client = new OllamaClient({
+      provider: 'vllm',
+      endpoint: 'http://127.0.0.1:8000/v1',
+      model: 'local-qwen',
+    }, fetchMock);
+
+    const status = await client.checkConnection();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:8000/v1/models',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(status.connected).toBe(true);
+    expect(status.hasConfiguredModel).toBe(true);
+    expect(status.availableModels[0]?.name).toBe('local-qwen');
+  });
+
+  it('converts correction requests to OpenAI chat completions for LM Studio', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        model: 'local-qwen',
+        choices: [{
+          message: {
+            role: 'assistant',
+            content: JSON.stringify({
+              correctedText: 'This sentence is correct.',
+              changed: true,
+            }),
+          },
+        }],
+      }),
+    );
+    const client = new OllamaClient({
+      provider: 'lm-studio',
+      endpoint: 'http://127.0.0.1:1234/v1',
+      model: 'local-qwen',
+    }, fetchMock);
+
+    const result = await client.correctText({ text: 'This sentense is correct.' });
+
+    expect(result.correctedText).toBe('This sentence is correct.');
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('http://127.0.0.1:1234/v1/chat/completions');
+    const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+    expect(body['stream']).toBe(false);
+    expect(body['model']).toBe('local-qwen');
+    expect(body['response_format']).toMatchObject({
+      type: 'json_schema',
+      json_schema: { name: 'local_writer_response', strict: true },
+    });
+    expect(body['options']).toBeUndefined();
+  });
+
+  it.each([
+    ['llama.cpp', 'http://127.0.0.1:8080/v1'],
+    ['vllm', 'http://127.0.0.1:8000/v1'],
+  ] as const)('uses the OpenAI-compatible chat endpoint for %s', async (provider, endpoint) => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        model: 'local-model',
+        choices: [{ message: { content: JSON.stringify({
+          correctedText: 'Hello world.',
+          changed: true,
+        }) } }],
+      }),
+    );
+    const client = new OllamaClient({ provider, endpoint, model: 'local-model' }, fetchMock);
+
+    await client.correctText({ text: 'Helo world.' });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(endpoint + '/chat/completions');
+  });
+});
+
 describe('OllamaClient.correctText', () => {
   it('rejects empty or whitespace-only input before calling Ollama', async () => {
     const fetchMock = vi.fn<typeof fetch>();
