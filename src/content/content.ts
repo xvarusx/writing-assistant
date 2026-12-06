@@ -52,7 +52,7 @@ const MAX_SUGGESTION_TEXT_LENGTH = 5000;
 function toEngineConfig(settings: ExtensionSettings, personalDictionary: readonly string[]) {
   return {
     enabled: settings.enabled,
-    mode: settings.correctionMode,
+    mode: settings.autoCorrectionSettings.enabled ? 'automatic' : 'suggestion',
     language: settings.defaultLanguage,
     model: settings.model,
     debounceMs: settings.debounceMs,
