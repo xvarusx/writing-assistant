@@ -83,6 +83,7 @@ function buildClientConfig(
 ): Partial<OllamaClientConfig> {
   return {
     endpoint: overrides?.endpoint ?? settings.ollamaEndpoint,
+    provider: settings.modelProvider ?? 'ollama',
     model: overrides?.model ?? settings.model,
     temperature: settings.temperature,
     numCtx: settings.numCtx,
