@@ -996,7 +996,7 @@ export class OllamaClient {
           );
         }
         if (externalSignal?.aborted || (cause instanceof Error && cause.name === 'AbortError')) {
-          throw new OllamaClientError('ABORTED', 'Ollama request was cancelled.', {
+          throw new OllamaClientError('ABORTED', 'Inference request was cancelled.', {
             retryable: false,
             cause,
           });
@@ -1081,7 +1081,7 @@ export class OllamaClient {
       errorDetail = '';
     }
 
-    if (response.status === 403) {
+    if (response.status === 403 && (this.config.provider ?? 'ollama') === 'ollama') {
       return new OllamaClientError(
         'ORIGIN_FORBIDDEN',
         'Ollama rejected the extension origin (HTTP 403). Configure OLLAMA_ORIGINS="chrome-extension://*" and restart Ollama.',
