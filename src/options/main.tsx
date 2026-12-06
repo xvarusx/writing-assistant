@@ -100,8 +100,6 @@ function OptionsApp(): React.JSX.Element {
   const [tab, setTab] = React.useState<OptionsTab>('general');
   const [tabRestored, setTabRestored] = React.useState(false);
   const [models, setModels] = React.useState<string[]>([]);
-  const [typedModel, setTypedModel] = React.useState('');
-  const [typedTranslationModel, setTypedTranslationModel] = React.useState('');
   const [dictionary, setDictionary] = React.useState<string[]>([]);
   const [word, setWord] = React.useState('');
   const [domain, setDomain] = React.useState('');
@@ -171,10 +169,12 @@ function OptionsApp(): React.JSX.Element {
   };
 
   React.useEffect(() => {
-    if (savedAt > 0) {
-      toast.success('Settings saved.');
-    }
-  }, [savedAt]);
+    if (!dirty || saving) return;
+    const timeout = window.setTimeout(() => {
+      void draftController.save();
+    }, 700);
+    return () => window.clearTimeout(timeout);
+  }, [draft, dirty, saving, draftController]);
 
   React.useEffect(() => {
     if (error !== null) {
@@ -263,17 +263,7 @@ function OptionsApp(): React.JSX.Element {
   }, [draftController]);
 
   const save = async (): Promise<void> => {
-    if (typedModel.trim().length > 0) {
-      patch({ model: typedModel.trim() });
-    }
-    if (typedTranslationModel.trim().length > 0) {
-      patch({ translationModel: typedTranslationModel.trim() });
-    }
     await draftController.save();
-    if (draftController.getState().error === null) {
-      setTypedModel('');
-      setTypedTranslationModel('');
-    }
   };
 
   const addDomain = (): void => {
@@ -306,8 +296,8 @@ function OptionsApp(): React.JSX.Element {
   const siteOverrides = Object.entries(draft.liveSpellingSiteOverrides);
 
   return (
-    <div className="min-h-screen bg-background p-6 text-foreground">
-      <div className="mx-auto flex min-h-[580px] w-[560px] flex-col rounded-xl bg-card p-5 text-card-foreground ring-1 ring-inset ring-border">
+    <div className="min-h-screen bg-background px-4 py-6 text-foreground sm:px-6">
+      <div className="mx-auto flex min-h-[640px] w-full max-w-[760px] flex-col rounded-xl bg-card p-5 text-card-foreground ring-1 ring-inset ring-border sm:p-6">
         <header className="flex min-h-8 items-center gap-2.5">
           <LogoMark size={32} />
           <div className="min-w-0 flex-1">
@@ -481,9 +471,9 @@ function OptionsApp(): React.JSX.Element {
             <Input
               aria-label="Or type a model name"
               placeholder="Or type a model name"
-              value={typedModel}
+              value={draft.model}
               onChange={(event) => {
-                setTypedModel(event.target.value);
+                patch({ model: event.target.value });
               }}
               className="mt-2 w-full max-w-[440px]"
             />
@@ -514,9 +504,9 @@ function OptionsApp(): React.JSX.Element {
             <Input
               aria-label="Or type a translation model name"
               placeholder="Or type a translation model name"
-              value={typedTranslationModel}
+              value={draft.translationModel}
               onChange={(event) => {
-                setTypedTranslationModel(event.target.value);
+                patch({ translationModel: event.target.value });
               }}
               className="mt-2 w-[260px]"
             />
@@ -904,7 +894,7 @@ function OptionsApp(): React.JSX.Element {
             ) : null}
             <div className="mt-2 flex items-center justify-between gap-1.5">
               <p className="text-12 text-muted-foreground" role="status">
-                {saving ? 'Saving…' : (notice ?? (dirty ? 'Unsaved changes' : ''))}
+                {saving ? 'Saving…' : (notice ?? (dirty ? 'Unsaved changes' : (savedAt > 0 ? 'All changes saved' : '')))}
               </p>
               <div className="flex gap-1.5">
                 <Button
