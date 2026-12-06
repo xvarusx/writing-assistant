@@ -18,6 +18,7 @@ export interface StoredSyncSettings {
   schemaVersion: number;
   enabled: ExtensionSettings['enabled'];
   ollamaEndpoint: ExtensionSettings['ollamaEndpoint'];
+  modelProvider: ExtensionSettings['modelProvider'];
   model: ExtensionSettings['model'];
   translationModel: ExtensionSettings['translationModel'];
   defaultLanguage: ExtensionSettings['defaultLanguage'];
@@ -85,6 +86,7 @@ export function splitSettings(settings: ExtensionSettings): {
       schemaVersion: SETTINGS_SCHEMA_VERSION,
       enabled: settings.enabled,
       ollamaEndpoint: settings.ollamaEndpoint,
+      modelProvider: settings.modelProvider ?? 'ollama',
       model: settings.model,
       translationModel: settings.translationModel,
       defaultLanguage: settings.defaultLanguage,
