@@ -13,7 +13,6 @@ const meta = {
     sites: '12 active',
     features: { spelling: true, tone: true, translation: false, generation: true },
     onFeatureChange: fn(),
-    onOpenLanguage: fn(),
     onOpenSites: fn(),
     onSettings: fn(),
     onPrimaryAction: fn(),
