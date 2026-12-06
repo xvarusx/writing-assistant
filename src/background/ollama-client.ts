@@ -242,7 +242,7 @@ export class OllamaClient {
     if (!Array.isArray(data.models)) {
       throw new OllamaClientError(
         'INVALID_RESPONSE',
-        'Ollama /api/tags response did not contain a models array.',
+        'The selected inference backend did not return a valid model list.',
       );
     }
 
@@ -931,7 +931,53 @@ export class OllamaClient {
     init: RequestInit,
     externalSignal?: AbortSignal,
   ): Promise<T> {
-    const url = `${this.config.endpoint}${path}`;
+    const provider = this.config.provider ?? 'ollama';
+    const openAiCompatible = provider !== 'ollama';
+    const apiRoot = this.config.endpoint.endsWith('/v1')
+      ? this.config.endpoint
+      : `${this.config.endpoint}/v1`;
+    const requestPath = openAiCompatible
+      ? path === '/api/tags' ? '/models' : '/chat/completions'
+      : path;
+    const url = openAiCompatible
+      ? `${apiRoot}${requestPath}`
+      : `${this.config.endpoint}${path}`;
+    let requestInit = init;
+
+    if (openAiCompatible && path === '/api/chat' && typeof init.body === 'string') {
+      const ollamaPayload = JSON.parse(init.body) as {
+        model?: string;
+        messages?: OllamaChatMessage[];
+        format?: unknown;
+        options?: { temperature?: number; num_predict?: number };
+      };
+      const schema = ollamaPayload.format;
+      const responseFormat = schema && typeof schema === 'object'
+        ? {
+            type: 'json_schema',
+            json_schema: {
+              name: 'local_writer_response',
+              strict: true,
+              schema,
+            },
+          }
+        : undefined;
+      requestInit = {
+        ...init,
+        body: JSON.stringify({
+          model: ollamaPayload.model,
+          messages: ollamaPayload.messages,
+          stream: false,
+          ...(ollamaPayload.options?.temperature !== undefined
+            ? { temperature: ollamaPayload.options.temperature }
+            : {}),
+          ...(ollamaPayload.options?.num_predict !== undefined
+            ? { max_tokens: ollamaPayload.options.num_predict }
+            : {}),
+          ...(responseFormat ? { response_format: responseFormat } : {}),
+        }),
+      };
+    }
     const { signal, didTimeout, cleanup } = createRequestSignal(
       this.config.timeoutMs,
       externalSignal,
@@ -940,12 +986,12 @@ export class OllamaClient {
     let response: Response;
     try {
       try {
-        response = await this.fetchFn(url, { ...init, signal });
+        response = await this.fetchFn(url, { ...requestInit, signal });
       } catch (cause) {
         if (didTimeout()) {
           throw new OllamaClientError(
             'TIMEOUT',
-            `Ollama request to ${path} timed out after ${String(this.config.timeoutMs)}ms.`,
+            `Inference request to ${this.config.endpoint}${path} timed out after ${String(this.config.timeoutMs)}ms.`,
             { retryable: true, cause },
           );
         }
@@ -957,7 +1003,7 @@ export class OllamaClient {
         }
         throw new OllamaClientError(
           'CONNECTION_FAILED',
-          `Could not connect to Ollama at ${this.config.endpoint}. Ensure Ollama is running.`,
+          `Could not connect to the selected inference backend at ${this.config.endpoint}. Ensure the server is running and its local API is enabled.`,
           { retryable: true, cause },
         );
       }
@@ -967,11 +1013,50 @@ export class OllamaClient {
       }
 
       try {
-        return (await response.json()) as T;
+        const json = await response.json() as Record<string, unknown>;
+        if (openAiCompatible && path === '/api/tags') {
+          const entries = Array.isArray(json['data']) ? json['data'] : [];
+          return {
+            models: entries.flatMap((entry) => {
+              if (!entry || typeof entry !== 'object') return [];
+              const id = (entry as Record<string, unknown>)['id'];
+              return typeof id === 'string' && id.length > 0
+                ? [{ name: id, model: id, size: 0 }]
+                : [];
+            }),
+          } as T;
+        }
+        if (openAiCompatible && path === '/api/chat') {
+          const choices = Array.isArray(json['choices']) ? json['choices'] : [];
+          const first = choices[0] && typeof choices[0] === 'object'
+            ? choices[0] as Record<string, unknown>
+            : {};
+          const message = first['message'] && typeof first['message'] === 'object'
+            ? first['message'] as Record<string, unknown>
+            : {};
+          const content = message['content'];
+          const normalizedContent = typeof content === 'string'
+            ? content
+            : Array.isArray(content)
+              ? content.map((part) => part && typeof part === 'object'
+                  && typeof (part as Record<string, unknown>)['text'] === 'string'
+                    ? (part as Record<string, unknown>)['text'] as string
+                    : '').join('')
+              : undefined;
+          const error = json['error'] && typeof json['error'] === 'object'
+            ? (json['error'] as Record<string, unknown>)['message']
+            : json['error'];
+          return {
+            model: typeof json['model'] === 'string' ? json['model'] : undefined,
+            message: { content: normalizedContent },
+            ...(typeof error === 'string' ? { error } : {}),
+          } as T;
+        }
+        return json as T;
       } catch (cause) {
         throw new OllamaClientError(
           'INVALID_RESPONSE',
-          `Ollama returned invalid JSON from ${path}.`,
+          `The selected inference backend returned invalid JSON from ${path}.`,
           { retryable: true, status: response.status, cause },
         );
       }
