@@ -46,7 +46,7 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
       suggestion,
       meta,
       state = 'ready',
-      errorMessage = "Can't reach your model. Check that Ollama is running.",
+      errorMessage = "Can't reach your local model server. Check the configured endpoint and server status.",
       onReplace,
       onCopy,
       onRegenerate,
