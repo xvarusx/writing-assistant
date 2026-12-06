@@ -163,19 +163,15 @@ const Diff = ({
 );
 
 function errorMessage(error: SerializedError | null): string {
-  const extensionId = typeof chrome !== 'undefined' && chrome.runtime.id ? chrome.runtime.id : '';
   switch (error?.code) {
     case 'ORIGIN_FORBIDDEN':
-      return `CORS 403: Set OLLAMA_ORIGINS="chrome-extension://${extensionId || '*'}" and restart Ollama`;
+      return 'The local server rejected this extension origin. Allow the chrome-extension:// origin in the server CORS settings, then retry.';
     case 'CONNECTION_FAILED':
-      return 'Ollama server not running. Start it with `ollama serve`, then click Retry.';
+      return 'Cannot reach the configured local inference server. Start it and verify the endpoint in Model settings.';
     case 'MODEL_NOT_FOUND':
-      return (
-        error.message ||
-        'The configured model is not installed. Pull it with `ollama pull <model>`.'
-      );
+      return error.message || 'The configured model is not available. Select a model exposed by your inference server.';
     default:
-      return error?.message || 'Cannot reach local Ollama on 127.0.0.1:11434';
+      return error?.message || 'Cannot reach the configured local inference server.';
   }
 }
 
