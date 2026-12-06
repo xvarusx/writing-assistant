@@ -936,9 +936,10 @@ export class OllamaClient {
     const apiRoot = this.config.endpoint.endsWith('/v1')
       ? this.config.endpoint
       : `${this.config.endpoint}/v1`;
-    const requestPath = openAiCompatible
-      ? path === '/api/tags' ? '/models' : '/chat/completions'
-      : path;
+    let requestPath = path;
+    if (openAiCompatible) {
+      requestPath = path === '/api/tags' ? '/models' : '/chat/completions';
+    }
     const url = openAiCompatible
       ? `${apiRoot}${requestPath}`
       : `${this.config.endpoint}${path}`;
@@ -1018,11 +1019,14 @@ export class OllamaClient {
           const entries = Array.isArray(json['data']) ? json['data'] : [];
           return {
             models: entries.flatMap((entry) => {
-              if (!entry || typeof entry !== 'object') return [];
+              if (!entry || typeof entry !== 'object') {
+                return [];
+              }
               const id = (entry as Record<string, unknown>)['id'];
-              return typeof id === 'string' && id.length > 0
-                ? [{ name: id, model: id, size: 0 }]
-                : [];
+              if (typeof id !== 'string' || id.length === 0) {
+                return [];
+              }
+              return [{ name: id, model: id, size: 0 }];
             }),
           } as T;
         }
@@ -1035,14 +1039,18 @@ export class OllamaClient {
             ? first['message'] as Record<string, unknown>
             : {};
           const content = message['content'];
-          const normalizedContent = typeof content === 'string'
-            ? content
-            : Array.isArray(content)
-              ? content.map((part) => part && typeof part === 'object'
-                  && typeof (part as Record<string, unknown>)['text'] === 'string'
-                    ? (part as Record<string, unknown>)['text'] as string
-                    : '').join('')
-              : undefined;
+          let normalizedContent: string | undefined;
+          if (typeof content === 'string') {
+            normalizedContent = content;
+          } else if (Array.isArray(content)) {
+            normalizedContent = content.map((part) => {
+              if (!part || typeof part !== 'object') {
+                return '';
+              }
+              const text = (part as Record<string, unknown>)['text'];
+              return typeof text === 'string' ? text : '';
+            }).join('');
+          }
           const error = json['error'] && typeof json['error'] === 'object'
             ? (json['error'] as Record<string, unknown>)['message']
             : json['error'];
