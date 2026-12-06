@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Local Writing Assistant",
   "version": "0.1.0",
-  "description": "Privacy-first local AI writing assistant powered by Ollama",
+  "description": "Privacy-first local AI writing assistant for Ollama, vLLM, LM Studio and llama.cpp",
   "permissions": ["storage"],
   "host_permissions": [
     "http://127.0.0.1:11434/*", "http://localhost:11434/*",
