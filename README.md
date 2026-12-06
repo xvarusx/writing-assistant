@@ -104,7 +104,7 @@ Open the extension → **Options** (or right-click icon → Options):
 | **Writing language** | Automatically detect the language being used; supports all configured languages | Automatic |
 | **Inference provider** | Ollama, vLLM, LM Studio or llama.cpp | `Ollama` |
 | **Server endpoint** | Local server URL; OpenAI-compatible providers use `/v1` | Provider default |
-| **Model** | Correction model name | `qwen3:4b` |
+| **Model** | Writing model name | `qwen3:4b` |
 | **Debounce delay** | Wait time after typing stops | 1500 ms |
 | **Min text length** | Don't correct shorter text | 20 chars |
 | **Excluded domains** | Disable on sensitive sites | — |
