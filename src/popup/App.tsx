@@ -374,6 +374,8 @@ function EmailPanel(): React.JSX.Element {
         setStatusText('Inserted subject and body into the composer.');
       } else if (bodyInserted) {
         setStatusText('Inserted body. No subject field was found.');
+      } else if (subjectInserted) {
+        setStatusText('Inserted subject. No message body field was found.');
       } else if (response.error?.message) {
         setStatusText(response.error.message);
       } else {
