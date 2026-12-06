@@ -1,6 +1,6 @@
 # Local Writing Assistant
 
-A privacy-first Chrome extension that provides AI-powered writing assistance using a local Ollama instance. No data leaves your machine — all inference runs locally.
+A privacy-first Chrome extension that provides AI-powered writing assistance using a local inference server. Supports Ollama natively and OpenAI-compatible APIs from vLLM, LM Studio and llama.cpp. No data leaves your machine — all inference runs locally.
 
 ## Features
 
@@ -16,11 +16,11 @@ A privacy-first Chrome extension that provides AI-powered writing assistance usi
 ## Requirements
 
 - Chrome/Chromium 116+
-- [Ollama](https://ollama.com) running locally with a compatible model (default: `qwen3:4b`)
+- One supported local inference server: [Ollama](https://ollama.com), [vLLM](https://docs.vllm.ai/), [LM Studio](https://lmstudio.ai/) or [llama.cpp](https://github.com/ggml-org/llama.cpp)
 
 ## Installation
 
-### 1. Install Ollama & Model
+### 1. Install a local inference server\n\nThe default backend is Ollama. You can also select vLLM, LM Studio or llama.cpp in **Options → Model**. The latter three use an OpenAI-compatible `/v1` API. Default local endpoints are `http://127.0.0.1:8000/v1` (vLLM), `http://127.0.0.1:1234/v1` (LM Studio) and `http://127.0.0.1:8080/v1` (llama.cpp). Enable the server's CORS support for the extension origin when required.
 
 ```bash
 # Install Ollama (if not already installed)
@@ -30,7 +30,7 @@ curl -fsSL https://ollama.com/install.sh | sh
 ollama pull qwen3:4b
 ```
 
-### 2. Configure CORS for the Extension
+### 2. Configure Ollama CORS (Ollama only)
 
 Ollama blocks unknown origins by default. Add the extension's origin:
 
@@ -100,7 +100,7 @@ Open the extension → **Options** (or right-click icon → Options):
 | **Enabled** | Master toggle | On |
 | **Correction mode** | `suggestion` (ask first) or `automatic` (apply immediately) | `suggestion` |
 | **Language** | Auto-detect, English, French | `auto` |
-| **Ollama endpoint** | Local server URL | `http://127.0.0.1:11434` |
+| **Inference provider** | Ollama, vLLM, LM Studio or llama.cpp | `Ollama` |\n| **Server endpoint** | Local server URL; OpenAI-compatible providers use `/v1` | Provider default |
 | **Model** | Correction model name | `qwen3:4b` |
 | **Debounce delay** | Wait time after typing stops | 1500 ms |
 | **Min text length** | Don't correct shorter text | 20 chars |
@@ -114,7 +114,7 @@ Tested with:
 - `qwen2.5-coder:1.5b-base` (faster, lighter)
 - `llama3.2:3b`, `mistral:7b`, `gemma2:2b`
 
-Any Ollama-compatible chat model works. Set in Options.
+Any model exposed by the selected provider's model-list endpoint works. vLLM, LM Studio and llama.cpp must expose the OpenAI-compatible `/v1/models` and `/v1/chat/completions` endpoints.
 
 ## Privacy & Security
 
