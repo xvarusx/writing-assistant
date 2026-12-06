@@ -6,6 +6,7 @@ import {
   DEFAULT_MODEL,
   DEFAULT_NUM_CTX,
   DEFAULT_OLLAMA_ENDPOINT,
+  DEFAULT_MODEL_ENDPOINTS,
   DEFAULT_SETTINGS,
   DEFAULT_TEMPERATURE,
   DEFAULT_TIMEOUT_MS,
@@ -31,6 +32,7 @@ export {
 
 export const DEFAULT_OLLAMA_CONFIG: OllamaClientConfig = {
   endpoint: DEFAULT_OLLAMA_ENDPOINT,
+  provider: 'ollama',
   model: DEFAULT_MODEL,
   temperature: DEFAULT_TEMPERATURE,
   numCtx: DEFAULT_NUM_CTX,
