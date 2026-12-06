@@ -120,16 +120,22 @@ function OptionsApp(): React.JSX.Element {
           // Keep General selected when extension storage is unavailable.
         }
       }
-      if (!cancelled) setTabRestored(true);
+      if (!cancelled) {
+        setTabRestored(true);
+      }
     };
     void restoreTab();
     return () => { cancelled = true; };
   }, []);
 
   React.useEffect(() => {
-    if (!tabRestored) return;
+    if (!tabRestored) {
+      return;
+    }
     const storage = getChromeApi()?.storage.local;
-    if (storage) void storage.set({ 'options.activeTab': tab }).catch(() => undefined);
+    if (storage) {
+      void storage.set({ 'options.activeTab': tab }).catch(() => undefined);
+    }
   }, [tab, tabRestored]);
   const [connection, setConnection] = React.useState<{ connected: boolean; value: string }>({
     connected: false,
@@ -169,7 +175,9 @@ function OptionsApp(): React.JSX.Element {
   };
 
   React.useEffect(() => {
-    if (!dirty || saving || error !== null) return;
+    if (!dirty || saving || error !== null) {
+      return;
+    }
     const timeout = window.setTimeout(() => {
       void draftController.save();
     }, 700);
