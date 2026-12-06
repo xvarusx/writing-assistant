@@ -53,7 +53,7 @@ function toEngineConfig(settings: ExtensionSettings, personalDictionary: readonl
   return {
     enabled: settings.enabled,
     mode: settings.autoCorrectionSettings.enabled ? ('automatic' as const) : ('suggestion' as const),
-    language: 'auto',
+    language: 'auto' as SupportedLanguage,
     model: settings.model,
     debounceMs: settings.debounceMs,
     minTextLength: settings.minTextLength,
