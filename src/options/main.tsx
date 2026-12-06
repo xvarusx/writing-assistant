@@ -6,8 +6,8 @@ import { normalizeDictionaryWord } from '../shared/dictionary.ts';
 import { normalizeDomainEntry } from '../shared/domains.ts';
 import { getChromeApi } from '../lib/runtime.ts';
 import { sendRuntimeMessage } from '../lib/runtime.ts';
-import { DEFAULT_OLLAMA_ENDPOINT, DEFAULT_SETTINGS } from '../shared/default.ts';
-import type { ExtensionSettings, SupportedLanguage, LanguageCode } from '../shared/types.ts';
+import { DEFAULT_MODEL_ENDPOINTS, DEFAULT_SETTINGS } from '../shared/default.ts';
+import type { ExtensionSettings, SupportedLanguage, LanguageCode, ModelProvider } from '../shared/types.ts';
 import { useSettingsDraft } from './use-settings-draft.ts';
 import {
   SUPPORTED_LANGUAGES,
@@ -29,7 +29,6 @@ import { SwitchRow } from '../components/extension/switch-row.tsx';
 import { LogoMark } from '../components/extension/logo-mark.tsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.tsx';
 import { Textarea } from '../components/ui/textarea.tsx';
-import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group.tsx';
 import {
   Select,
   SelectContent,
@@ -40,6 +39,13 @@ import {
 import '../styles/globals.css';
 
 type OptionsTab = 'general' | 'model' | 'sites' | 'dictionary' | 'translation';
+
+const MODEL_PROVIDER_LABELS: Record<ModelProvider, string> = {
+  ollama: 'Ollama',
+  vllm: 'vLLM',
+  'lm-studio': 'LM Studio',
+  'llama.cpp': 'llama.cpp',
+};
 
 const SectionLabel = ({ children }: { children: React.ReactNode }): React.JSX.Element => (
   <p className="text-11 font-semibold uppercase leading-tight tracking-[0.9px] text-muted-foreground">
@@ -92,12 +98,41 @@ function SliderField({
 
 function OptionsApp(): React.JSX.Element {
   const [tab, setTab] = React.useState<OptionsTab>('general');
+  const [tabRestored, setTabRestored] = React.useState(false);
   const [models, setModels] = React.useState<string[]>([]);
   const [typedModel, setTypedModel] = React.useState('');
   const [typedTranslationModel, setTypedTranslationModel] = React.useState('');
   const [dictionary, setDictionary] = React.useState<string[]>([]);
   const [word, setWord] = React.useState('');
   const [domain, setDomain] = React.useState('');
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const restoreTab = async (): Promise<void> => {
+      const storage = getChromeApi()?.storage.local;
+      if (storage) {
+        try {
+          const stored = await storage.get('options.activeTab');
+          const candidate = stored['options.activeTab'];
+          if (!cancelled && typeof candidate === 'string'
+            && ['general', 'model', 'sites', 'dictionary', 'translation'].includes(candidate)) {
+            setTab(candidate as OptionsTab);
+          }
+        } catch {
+          // Keep General selected when extension storage is unavailable.
+        }
+      }
+      if (!cancelled) setTabRestored(true);
+    };
+    void restoreTab();
+    return () => { cancelled = true; };
+  }, []);
+
+  React.useEffect(() => {
+    if (!tabRestored) return;
+    const storage = getChromeApi()?.storage.local;
+    if (storage) void storage.set({ 'options.activeTab': tab }).catch(() => undefined);
+  }, [tab, tabRestored]);
   const [connection, setConnection] = React.useState<{ connected: boolean; value: string }>({
     connected: false,
     value: 'Not checked yet',
@@ -319,43 +354,13 @@ function OptionsApp(): React.JSX.Element {
               className="mb-4"
             />
 
-            <SectionLabel>Correction mode</SectionLabel>
-            <ToggleGroup
-              type="single"
-              value={draft.correctionMode}
-              onValueChange={(value) => {
-                if (value) {
-                  patch({ correctionMode: value as ExtensionSettings['correctionMode'] });
-                }
-              }}
-              className="mt-2.5"
-              aria-label="Correction mode"
-            >
-              <ToggleGroupItem value="suggestion">Suggestion</ToggleGroupItem>
-              <ToggleGroupItem value="automatic">Automatic</ToggleGroupItem>
-            </ToggleGroup>
-            <p className="mt-2 text-12 leading-normal text-muted-foreground">
-              Suggestion asks before applying a fix; automatic applies it immediately.
-            </p>
-
-            <div className="mt-4">
+            <div className="mt-2 rounded-lg border border-border bg-muted/30 p-3">
               <SectionLabel>Writing language</SectionLabel>
+              <p className="mt-1.5 text-12 leading-normal text-muted-foreground">
+                Language is detected automatically for every field. Corrections and writing tools
+                work across all supported languages without a per-language restriction.
+              </p>
             </div>
-            <ToggleGroup
-              type="single"
-              value={draft.defaultLanguage}
-              onValueChange={(value) => {
-                if (value) {
-                  patch({ defaultLanguage: value as ExtensionSettings['defaultLanguage'] });
-                }
-              }}
-              className="mt-2.5"
-              aria-label="Writing language"
-            >
-              <ToggleGroupItem value="auto">Auto-detect</ToggleGroupItem>
-              <ToggleGroupItem value="en">English</ToggleGroupItem>
-              <ToggleGroupItem value="fr">Français</ToggleGroupItem>
-            </ToggleGroup>
 
             <div className="mt-4">
               <SectionLabel>Features</SectionLabel>
@@ -376,10 +381,15 @@ function OptionsApp(): React.JSX.Element {
                 }}
               />
               <SwitchRow
-                label="Automatic corrections"
-                checked={draft.autoCorrectEnabled}
+                label="Automatic correction while typing"
+                checked={draft.autoCorrectionSettings.enabled}
                 onCheckedChange={(value) => {
-                  patch({ autoCorrectEnabled: value });
+                  patch({
+                    autoCorrectionSettings: {
+                      ...draft.autoCorrectionSettings,
+                      enabled: value,
+                    },
+                  });
                 }}
               />
               <SwitchRow
@@ -400,9 +410,37 @@ function OptionsApp(): React.JSX.Element {
           </TabsContent>
 
           <TabsContent value="model" className="flex flex-1 flex-col">
-            <SectionLabel>Backend</SectionLabel>
-            <div className="mt-2.5">
-              <Label htmlFor="endpoint">Ollama endpoint</Label>
+            <SectionLabel>Inference backend</SectionLabel>
+            <div className="mt-2.5 max-w-[440px]">
+              <Label htmlFor="model-provider">Provider</Label>
+              <Select
+                value={draft.modelProvider ?? 'ollama'}
+                onValueChange={(value) => {
+                  const nextProvider = value as ModelProvider;
+                  const currentProvider = draft.modelProvider ?? 'ollama';
+                  const currentDefault = DEFAULT_MODEL_ENDPOINTS[currentProvider];
+                  patch({
+                    modelProvider: nextProvider,
+                    ollamaEndpoint: draft.ollamaEndpoint === currentDefault
+                      ? DEFAULT_MODEL_ENDPOINTS[nextProvider]
+                      : draft.ollamaEndpoint,
+                  });
+                  setModels([]);
+                  setConnection({ connected: false, value: 'Connection not checked' });
+                }}
+              >
+                <SelectTrigger id="model-provider" className="mt-2 w-full">
+                  <SelectValue placeholder="Select inference backend" />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(MODEL_PROVIDER_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="mt-4 max-w-[440px]">
+              <Label htmlFor="endpoint">{MODEL_PROVIDER_LABELS[draft.modelProvider ?? 'ollama']} endpoint</Label>
             </div>
             <Input
               id="endpoint"
@@ -410,10 +448,11 @@ function OptionsApp(): React.JSX.Element {
               onChange={(event) => {
                 patch({ ollamaEndpoint: event.target.value });
               }}
-              className="mt-2 w-[260px]"
+              className="mt-2 w-full max-w-[440px]"
             />
-            <p className="mt-2 text-11 leading-tight text-muted-foreground">
-              Default: {DEFAULT_OLLAMA_ENDPOINT}
+            <p className="mt-2 max-w-[440px] text-11 leading-normal text-muted-foreground">
+              Default: {DEFAULT_MODEL_ENDPOINTS[draft.modelProvider ?? 'ollama']}. Ollama uses its
+              native API; vLLM, LM Studio and llama.cpp use an OpenAI-compatible /v1 API endpoint.
             </p>
 
             <div className="mt-3">
@@ -427,7 +466,7 @@ function OptionsApp(): React.JSX.Element {
                   patch({ model: value });
                 }}
               >
-                <SelectTrigger id="model-select" className="w-[260px]">
+                <SelectTrigger id="model-select" className="w-full max-w-[440px]">
                   <SelectValue placeholder="No models found" />
                 </SelectTrigger>
                 <SelectContent>
@@ -446,7 +485,7 @@ function OptionsApp(): React.JSX.Element {
               onChange={(event) => {
                 setTypedModel(event.target.value);
               }}
-              className="mt-2 w-[260px]"
+              className="mt-2 w-full max-w-[440px]"
             />
 
             <div className="mt-3">
@@ -740,7 +779,7 @@ function OptionsApp(): React.JSX.Element {
                   });
                 }}
               >
-                <SelectTrigger id="translation-source-language" className="w-full mt-2 w-[260px]">
+                <SelectTrigger id="translation-source-language" className="mt-2 w-full max-w-[440px]">
                   <SelectValue placeholder="Select source language" />
                 </SelectTrigger>
                 <SelectContent>
