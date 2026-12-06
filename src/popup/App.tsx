@@ -32,12 +32,12 @@ type EmailTone = 'professional' | 'friendly' | 'concise';
 
 const featureSettings: Array<{
   feature: keyof ToolbarFeatures;
-  key: keyof ExtensionSettings;
+  key: keyof ExtensionSettings | 'autoCorrectionSettings.enabled';
   label: string;
 }> = [
   { feature: 'spelling', key: 'liveSpellingEnabled', label: 'Live spelling' },
   { feature: 'tone', key: 'suggestionsEnabled', label: 'Suggestions' },
-  { feature: 'translation', key: 'autoCorrectEnabled', label: 'Automatic corrections' },
+  { feature: 'translation', key: 'autoCorrectionSettings.enabled', label: 'Automatic correction' },
   { feature: 'generation', key: 'webmailInsertionEnabled', label: 'Webmail insertion' },
 ];
 
@@ -139,7 +139,7 @@ function StatusPanel(): React.JSX.Element {
         setCorsBlocked(response.error.code === 'ORIGIN_FORBIDDEN');
         setStatusText(
           response.error.code === 'ORIGIN_FORBIDDEN'
-            ? 'Blocked by Ollama CORS policy.'
+            ? 'Blocked by the local server CORS policy.'
             : `Error: ${response.error.message}`,
         );
         return;
@@ -154,7 +154,7 @@ function StatusPanel(): React.JSX.Element {
             : 'Connected — configured model is missing; choose one below.',
         );
       } else {
-        setStatusText(response.data.error?.message ?? 'Ollama is not reachable.');
+        setStatusText(response.data.error?.message ?? 'Local inference server is not reachable.');
       }
     } catch (error) {
       setConnection(null);
@@ -185,7 +185,7 @@ function StatusPanel(): React.JSX.Element {
   const features: ToolbarFeatures = {
     spelling: settings.liveSpellingEnabled,
     tone: settings.suggestionsEnabled,
-    translation: settings.autoCorrectEnabled,
+    translation: settings.autoCorrectionSettings.enabled,
     generation: settings.webmailInsertionEnabled,
   };
 
@@ -202,13 +202,7 @@ function StatusPanel(): React.JSX.Element {
         className="w-full"
         status={status}
         model={settings.model}
-        language={
-          settings.defaultLanguage === 'auto'
-            ? 'Auto (EN/FR)'
-            : settings.defaultLanguage === 'en'
-              ? 'English'
-              : 'French'
-        }
+        language="Auto-detect · all supported languages"
         sites={
           settings.excludedDomains.length > 0
             ? `${String(settings.excludedDomains.length)} paused`
@@ -219,12 +213,16 @@ function StatusPanel(): React.JSX.Element {
         primaryLabel="Refresh connection"
         onFeatureChange={(feature, value) => {
           const entry = featureSettings.find((candidate) => candidate.feature === feature);
-          if (entry) {
-            void updateSettings({ [entry.key]: value });
+          if (entry?.key === 'autoCorrectionSettings.enabled') {
+            void updateSettings({
+              autoCorrectionSettings: {
+                ...settings.autoCorrectionSettings,
+                enabled: value,
+              },
+            });
+          } else if (entry) {
+            void updateSettings({ [entry.key]: value } as Partial<ExtensionSettings>);
           }
-        }}
-        onOpenLanguage={() => {
-          void getChromeApi()?.runtime.openOptionsPage();
         }}
         onOpenSites={() => {
           void getChromeApi()?.runtime.openOptionsPage();
