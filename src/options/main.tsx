@@ -590,7 +590,12 @@ function OptionsApp(): React.JSX.Element {
               <Button
                 variant="secondary"
                 onClick={() => {
-                  void checkConnection(draft.ollamaEndpoint.trim() || undefined);
+                  void (async () => {
+                    await save();
+                    if (draftController.getState().error === null) {
+                      await checkConnection(draft.ollamaEndpoint.trim() || undefined);
+                    }
+                  })();
                 }}
               >
                 <Play aria-hidden="true" />
