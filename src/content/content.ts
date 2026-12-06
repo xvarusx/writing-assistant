@@ -53,7 +53,7 @@ function toEngineConfig(settings: ExtensionSettings, personalDictionary: readonl
   return {
     enabled: settings.enabled,
     mode: settings.autoCorrectionSettings.enabled ? 'automatic' : 'suggestion',
-    language: settings.defaultLanguage,
+    language: 'auto',
     model: settings.model,
     debounceMs: settings.debounceMs,
     minTextLength: settings.minTextLength,
@@ -65,7 +65,7 @@ function toEngineConfig(settings: ExtensionSettings, personalDictionary: readonl
     autoCorrectDebounceMs: 50,
     autoCorrectMinWordLength: 2,
     autoCorrectMaxWordLength: 50,
-    autoCorrectLanguage: settings.defaultLanguage,
+    autoCorrectLanguage: 'auto',
     autoCorrectIgnoreList: settings.autoCorrectionSettings.ignoreList,
     autoCorrectPerLanguageEnabled: settings.autoCorrectionSettings.perLanguageEnabled,
     autoCorrectPerSiteDisabled: settings.autoCorrectionSettings.perSiteDisabled,
