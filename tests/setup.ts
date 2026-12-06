@@ -58,7 +58,8 @@ if (typeof globalThis.IntersectionObserver === 'undefined') {
     }
   }
 
-  globalThis.IntersectionObserver = IntersectionObserverPolyfill as unknown as typeof IntersectionObserver;
+  globalThis.IntersectionObserver =
+    IntersectionObserverPolyfill as unknown as typeof IntersectionObserver;
 }
 
 // MutationObserver polyfill (should exist in jsdom but ensure)

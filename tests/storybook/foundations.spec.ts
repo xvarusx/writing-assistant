@@ -16,8 +16,7 @@ interface SurfaceSnapshot {
 
 async function readSurface(page: Page): Promise<SurfaceSnapshot> {
   await page.waitForFunction(() => {
-    const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-      .__LW_SHADOW_ROOTS__;
+    const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__;
     return (roots?.length ?? 0) > 0;
   });
 

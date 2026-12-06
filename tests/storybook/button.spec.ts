@@ -34,9 +34,7 @@ async function readButton(page: Page, label: string): Promise<ButtonMetrics> {
     return roots.some(
       (root) =>
         root.host.isConnected &&
-        [...root.querySelectorAll('button')].some((button) =>
-          button.textContent.includes(text),
-        ),
+        [...root.querySelectorAll('button')].some((button) => button.textContent.includes(text)),
     );
   }, label);
 

@@ -3,7 +3,11 @@ import { OllamaClient } from '../../src/background/ollama-client.ts';
 import { createExtensionMessageProcessor } from '../../src/background/service-worker.ts';
 import { DEFAULT_SETTINGS } from '../../src/shared/default.ts';
 import { isExtensionMessage } from '../../src/shared/messages.ts';
-import type { TransformationResult } from '../../src/shared/types.ts';
+import type {
+  DeepPartial,
+  ExtensionSettings,
+  TransformationResult,
+} from '../../src/shared/types.ts';
 
 describe('isExtensionMessage', () => {
   it('validates supported message shapes', () => {
@@ -224,9 +228,9 @@ describe('createExtensionMessageProcessor', () => {
 
   it('handles GET_SETTINGS and UPDATE_SETTINGS via the injected persistence hook', async () => {
     let stored = DEFAULT_SETTINGS;
-    const saveSettings = vi.fn((next: typeof DEFAULT_SETTINGS) => {
-      stored = next;
-      return Promise.resolve();
+    const saveSettings = vi.fn((patch: DeepPartial<ExtensionSettings>) => {
+      stored = { ...stored, ...patch } as ExtensionSettings;
+      return Promise.resolve(stored);
     });
     const processor = createExtensionMessageProcessor({
       getSettings: () => Promise.resolve(stored),
@@ -244,5 +248,56 @@ describe('createExtensionMessageProcessor', () => {
     expect(updated.ok).toBe(true);
     expect(saveSettings).toHaveBeenCalledTimes(1);
     expect(stored.debounceMs).toBe(750);
+  });
+
+  it('returns the real write failure in the response envelope', async () => {
+    const processor = createExtensionMessageProcessor({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+      createClient: (config) => new OllamaClient(config),
+      saveSettings: () => Promise.reject(new Error('QUOTA_BYTES quota exceeded')),
+    });
+
+    const response = await processor.processMessage(
+      { type: 'UPDATE_SETTINGS', settings: { debounceMs: 750 } },
+      undefined,
+    );
+
+    expect(response).toEqual({
+      ok: false,
+      error: {
+        code: 'HTTP_ERROR',
+        message: 'QUOTA_BYTES quota exceeded',
+        retryable: false,
+      },
+    });
+  });
+
+  it('routes wrapper updates through the persistence hook with the patched group', async () => {
+    const saveSettings = vi.fn((patch: DeepPartial<ExtensionSettings>) =>
+      Promise.resolve({ ...DEFAULT_SETTINGS, ...patch } as ExtensionSettings),
+    );
+    const processor = createExtensionMessageProcessor({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+      createClient: (config) => new OllamaClient(config),
+      saveSettings,
+    });
+
+    const translation = await processor.processMessage(
+      { type: 'UPDATE_TRANSLATION_SETTINGS', settings: { targetLanguage: 'de' } },
+      undefined,
+    );
+    expect(translation.ok).toBe(true);
+    expect(saveSettings).toHaveBeenLastCalledWith({
+      translationSettings: { targetLanguage: 'de' },
+    });
+
+    const correction = await processor.processMessage(
+      { type: 'UPDATE_AUTO_CORRECTION_SETTINGS', settings: { enabled: true } },
+      undefined,
+    );
+    expect(correction.ok).toBe(true);
+    expect(saveSettings).toHaveBeenLastCalledWith({
+      autoCorrectionSettings: { enabled: true },
+    });
   });
 });

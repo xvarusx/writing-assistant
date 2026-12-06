@@ -75,9 +75,7 @@ describe('runInsertionMethodChain', () => {
         method('EXEC_COMMAND', 1, () => {
           throw new Error('exploded');
         }),
-        method('DOM_MANIPULATION', 2, () =>
-          Promise.resolve({ success: false, error: 'blocked' }),
-        ),
+        method('DOM_MANIPULATION', 2, () => Promise.resolve({ success: false, error: 'blocked' })),
       ],
       context(),
     );

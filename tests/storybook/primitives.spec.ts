@@ -107,8 +107,8 @@ test.describe('UI / Input', () => {
   test('disabled and error states are exposed', async ({ page }) => {
     await openStory(page, 'ui-input--disabled');
     const disabled = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       const input = root?.querySelector('input');
       return input ? { disabled: input.disabled, opacity: getComputedStyle(input).opacity } : null;
@@ -155,11 +155,13 @@ test.describe('UI / Switch', () => {
   test('disabled is inert', async ({ page }) => {
     await openStory(page, 'ui-switch--disabled');
     const state = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       const element = root?.querySelector('[role=switch]');
-      return element ? { disabled: element.hasAttribute('disabled'), opacity: getComputedStyle(element).opacity } : null;
+      return element
+        ? { disabled: element.hasAttribute('disabled'), opacity: getComputedStyle(element).opacity }
+        : null;
     });
     expect(state).toEqual({ disabled: true, opacity: '0.5' });
   });
@@ -237,8 +239,8 @@ test.describe('UI / Slider', () => {
     expect(thumb.height).toBe(16);
     expect(thumb.borderRadius).toBe('9999px');
     const value = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       return root?.querySelector('[role=slider]')?.getAttribute('aria-valuenow');
     });
@@ -359,9 +361,11 @@ test.describe('UI / Toast', () => {
   test('toast is 320px wide with a 10px radius', async ({ page }) => {
     await openStory(page, 'ui-toast--with-action');
     await page.waitForFunction(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
-      return roots.some((root) => root.host.isConnected && root.querySelector('[data-sonner-toast]'));
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
+      return roots.some(
+        (root) => root.host.isConnected && root.querySelector('[data-sonner-toast]'),
+      );
     });
     const toast = await read(page, '[data-sonner-toast]');
     expect(toast.width).toBe(320);

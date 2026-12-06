@@ -2,7 +2,7 @@
  * Live spelling controller - manages the spell checking lifecycle for a field.
  */
 
-import { getChromeApi } from '../../shared/storage.ts';
+import { getChromeApi } from '../../lib/runtime.ts';
 import type { ExtensionSettings } from '../../shared/types.ts';
 import type { EditableFieldElement } from '../field-detector.ts';
 import { isDomainExcluded } from '../field-detector.ts';

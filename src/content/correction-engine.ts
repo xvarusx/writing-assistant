@@ -9,7 +9,7 @@ import type {
   TransformAction,
 } from '../shared/messages.ts';
 import { nextRequestId } from '../shared/request-id.ts';
-import { getChromeApi } from '../shared/storage.ts';
+import { getChromeApi } from '../lib/runtime.ts';
 import type {
   CorrectionMode,
   CorrectionResult,

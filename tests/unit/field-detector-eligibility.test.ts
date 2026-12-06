@@ -412,7 +412,7 @@ describe('Field eligibility for suggestion icon', () => {
       `;
 
       const fields = findEditableFields(document);
-      const ids = fields.map(f => f.id).sort();
+      const ids = fields.map((f) => f.id).sort();
       expect(ids).toEqual(['area1', 'ce1', 'search1', 'text1']);
     });
 
@@ -424,7 +424,7 @@ describe('Field eligibility for suggestion icon', () => {
       `;
 
       const fields = findEditableFields(document);
-      const ids = fields.map(f => f.id);
+      const ids = fields.map((f) => f.id);
       expect(ids).toEqual(['host']);
     });
   });

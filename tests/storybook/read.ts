@@ -109,10 +109,7 @@ export async function readMetricsByText(page: Page, text: string): Promise<Eleme
   return readMetrics(page, selector);
 }
 
-export async function readInlineFlexByText(
-  page: Page,
-  text: string,
-): Promise<InlineFlexMetrics> {
+export async function readInlineFlexByText(page: Page, text: string): Promise<InlineFlexMetrics> {
   await page.waitForFunction((needle) => {
     const roots =
       (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];

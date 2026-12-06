@@ -4,7 +4,7 @@
  */
 
 import { loadModule } from 'hunspell-asm';
-import { getChromeApi } from '../shared/storage.ts';
+import { getChromeApi } from '../lib/runtime.ts';
 import {
   MAX_DICTIONARY_ENTRIES,
   MAX_DICTIONARY_WORD_LENGTH,

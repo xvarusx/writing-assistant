@@ -1,12 +1,14 @@
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Play, Plus, X, RotateCw } from 'lucide-react';
+import { Toaster, toast } from 'sonner';
 import { normalizeDictionaryWord } from '../shared/dictionary.ts';
-import { normalizeDomainEntry, normalizeExcludedDomains } from '../shared/domains.ts';
-import { getChromeApi } from '../shared/storage.ts';
+import { normalizeDomainEntry } from '../shared/domains.ts';
+import { getChromeApi } from '../lib/runtime.ts';
 import { sendRuntimeMessage } from '../lib/runtime.ts';
-import { DEFAULT_MODEL, DEFAULT_OLLAMA_ENDPOINT, DEFAULT_SETTINGS } from '../shared/default.ts';
+import { DEFAULT_OLLAMA_ENDPOINT, DEFAULT_SETTINGS } from '../shared/default.ts';
 import type { ExtensionSettings, SupportedLanguage, LanguageCode } from '../shared/types.ts';
+import { useSettingsDraft } from './use-settings-draft.ts';
 import {
   SUPPORTED_LANGUAGES,
   getLanguageName,
@@ -90,22 +92,60 @@ function SliderField({
 
 function OptionsApp(): React.JSX.Element {
   const [tab, setTab] = React.useState<OptionsTab>('general');
-  const [draft, setDraft] = React.useState<ExtensionSettings>(DEFAULT_SETTINGS);
   const [models, setModels] = React.useState<string[]>([]);
   const [typedModel, setTypedModel] = React.useState('');
   const [typedTranslationModel, setTypedTranslationModel] = React.useState('');
   const [dictionary, setDictionary] = React.useState<string[]>([]);
   const [word, setWord] = React.useState('');
   const [domain, setDomain] = React.useState('');
-  const [statusText, setStatusText] = React.useState('');
   const [connection, setConnection] = React.useState<{ connected: boolean; value: string }>({
     connected: false,
     value: 'Not checked yet',
   });
 
-  const patch = (partial: Partial<ExtensionSettings>): void => {
-    setDraft((current) => ({ ...current, ...partial }));
+  const saveToStore = React.useCallback(
+    async (settings: ExtensionSettings): Promise<ExtensionSettings> => {
+      const response = await sendRuntimeMessage<UpdateSettingsResponse>({
+        type: 'UPDATE_SETTINGS',
+        settings,
+      });
+      if (!response.ok) {
+        throw new Error(response.error.message);
+      }
+      return response.data;
+    },
+    [],
+  );
+
+  const reloadFromStore = React.useCallback(async (): Promise<ExtensionSettings> => {
+    const response = await sendRuntimeMessage<GetSettingsResponse>({ type: 'GET_SETTINGS' });
+    if (!response.ok) {
+      throw new Error(response.error.message);
+    }
+    return response.data;
+  }, []);
+
+  const draftController = useSettingsDraft(DEFAULT_SETTINGS, {
+    save: saveToStore,
+    reload: reloadFromStore,
+  });
+  const { draft, dirty, saving, error, notice, savedAt } = draftController.getState();
+
+  const patch = (partial: Parameters<typeof draftController.edit>[0]): void => {
+    draftController.edit(partial);
   };
+
+  React.useEffect(() => {
+    if (savedAt > 0) {
+      toast.success('Settings saved.');
+    }
+  }, [savedAt]);
+
+  React.useEffect(() => {
+    if (error !== null) {
+      toast.error(error);
+    }
+  }, [error]);
 
   const checkConnection = React.useCallback(async (endpointOverride?: string) => {
     const chromeApi = getChromeApi();
@@ -129,11 +169,12 @@ function OptionsApp(): React.JSX.Element {
         setModels([]);
         setConnection({ connected: false, value: response.error.message });
       }
-    } catch (error) {
+    } catch (connectionError) {
       setModels([]);
       setConnection({
         connected: false,
-        value: error instanceof Error ? error.message : 'Connection check failed.',
+        value:
+          connectionError instanceof Error ? connectionError.message : 'Connection check failed.',
       });
     }
   }, []);
@@ -142,14 +183,15 @@ function OptionsApp(): React.JSX.Element {
     const chromeApi = getChromeApi();
     const load = async (): Promise<void> => {
       if (!chromeApi) {
-        setStatusText('Extension runtime unavailable; settings were not saved.');
+        draftController.setError('Extension runtime unavailable; settings were not saved.');
         return;
       }
-      const response = await sendRuntimeMessage<GetSettingsResponse>({
-        type: 'GET_SETTINGS',
-      });
-      if (response.ok) {
-        setDraft(response.data);
+      try {
+        draftController.reset(await reloadFromStore());
+      } catch (loadError) {
+        draftController.setError(
+          loadError instanceof Error ? loadError.message : 'Could not load settings.',
+        );
       }
       const dictionaryResponse = await sendRuntimeMessage<DictionaryResponse>({
         type: 'GET_DICTIONARY',
@@ -160,9 +202,9 @@ function OptionsApp(): React.JSX.Element {
       await checkConnection();
     };
     void load();
-  }, [checkConnection]);
+  }, [checkConnection, draftController, reloadFromStore]);
 
-  // Listen for settings changes from other tabs
+  // Adopt clean external changes; keep unsaved edits and show a notice otherwise.
   React.useEffect(() => {
     const chromeApi = getChromeApi();
     if (!chromeApi?.storage.onChanged) {
@@ -172,65 +214,30 @@ function OptionsApp(): React.JSX.Element {
       changes: { [key: string]: chrome.storage.StorageChange },
       areaName: string,
     ) => {
-      if (areaName === 'sync' && changes['settings']) {
-        void sendRuntimeMessage<GetSettingsResponse>({ type: 'GET_SETTINGS' }).then((res) => {
-          if (res.ok) {
-            setDraft(res.data);
-            setStatusText('Settings updated from another tab');
-          }
-        });
+      const settingsChanged =
+        (areaName === 'sync' && changes['settings.sync'] !== undefined) ||
+        (areaName === 'local' && changes['settings.local'] !== undefined);
+      if (settingsChanged) {
+        void draftController.refreshFromExternalChange();
       }
     };
     chromeApi.storage.onChanged.addListener(listener);
     return () => {
       chromeApi.storage.onChanged.removeListener(listener);
     };
-  }, []);
+  }, [draftController]);
 
   const save = async (): Promise<void> => {
-    const chromeApi = getChromeApi();
-    if (!chromeApi) {
-      setStatusText('Extension runtime unavailable; settings were not saved.');
-      return;
+    if (typedModel.trim().length > 0) {
+      patch({ model: typedModel.trim() });
     }
-    const settings = {
-      enabled: draft.enabled,
-      correctionMode: draft.correctionMode,
-      defaultLanguage: draft.defaultLanguage,
-      ollamaEndpoint: draft.ollamaEndpoint.trim() || DEFAULT_OLLAMA_ENDPOINT,
-      model: typedModel.trim() || draft.model || DEFAULT_MODEL,
-      translationModel:
-        typedTranslationModel.trim() ||
-        draft.translationModel.trim() ||
-        DEFAULT_SETTINGS.translationModel,
-      debounceMs: draft.debounceMs || 0,
-      minTextLength: Math.max(1, draft.minTextLength || 1),
-      numCtx: Math.max(512, draft.numCtx || 512),
-      temperature: draft.temperature || 0,
-      requestTimeoutMs: Math.max(1000, draft.requestTimeoutMs || 1000),
-      excludedDomains: normalizeExcludedDomains(draft.excludedDomains),
-      excludedSelectors: draft.excludedSelectors,
-      liveSpellingEnabled: draft.liveSpellingEnabled,
-      suggestionsEnabled: draft.suggestionsEnabled,
-      autoCorrectEnabled: draft.autoCorrectEnabled,
-      webmailInsertionEnabled: draft.webmailInsertionEnabled,
-      webmailInsertionFallbackNotify: draft.webmailInsertionFallbackNotify,
-    };
-    try {
-      const response = await sendRuntimeMessage<UpdateSettingsResponse>({
-        type: 'UPDATE_SETTINGS',
-        settings,
-      });
-      if (response.ok) {
-        setDraft(response.data);
-        setTypedModel('');
-        setTypedTranslationModel('');
-        setStatusText('Settings saved.');
-      } else {
-        setStatusText(`Save failed: ${response.error.message}`);
-      }
-    } catch (error) {
-      setStatusText(error instanceof Error ? error.message : 'Save failed.');
+    if (typedTranslationModel.trim().length > 0) {
+      patch({ translationModel: typedTranslationModel.trim() });
+    }
+    await draftController.save();
+    if (draftController.getState().error === null) {
+      setTypedModel('');
+      setTypedTranslationModel('');
     }
   };
 
@@ -846,32 +853,34 @@ function OptionsApp(): React.JSX.Element {
 
           <div className="mt-auto">
             <div className="mt-4 h-px w-full bg-border" aria-hidden="true" />
+            {error !== null ? (
+              <p role="alert" className="mt-2 text-12 leading-normal text-destructive">
+                {error}
+              </p>
+            ) : null}
             <div className="mt-2 flex items-center justify-between gap-1.5">
               <p className="text-12 text-muted-foreground" role="status">
-                {statusText}
+                {saving ? 'Saving…' : (notice ?? (dirty ? 'Unsaved changes' : ''))}
               </p>
               <div className="flex gap-1.5">
                 <Button
                   variant="ghost"
+                  disabled={!dirty || saving}
                   onClick={() => {
-                    void sendRuntimeMessage<GetSettingsResponse>({ type: 'GET_SETTINGS' }).then(
-                      (response) => {
-                        if (response.ok) {
-                          setDraft(response.data);
-                          setStatusText('');
-                        }
-                      },
-                    );
+                    draftController.discard();
                   }}
                 >
-                  Cancel
+                  Discard
                 </Button>
-                <Button onClick={() => void save()}>Save changes</Button>
+                <Button onClick={() => void save()} disabled={!dirty || saving}>
+                  {saving ? 'Saving…' : 'Save changes'}
+                </Button>
               </div>
             </div>
           </div>
         </Tabs>
       </div>
+      <Toaster position="bottom-right" />
     </div>
   );
 }

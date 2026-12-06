@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Copy, Play } from 'lucide-react';
-import { getChromeApi } from '../shared/storage.ts';
+import { getChromeApi } from '../lib/runtime.ts';
 import { sendRuntimeMessage, sendTabMessage } from '../lib/runtime.ts';
 import { DEFAULT_SETTINGS } from '../shared/default.ts';
 import type { ConnectionStatus, ExtensionSettings } from '../shared/types.ts';

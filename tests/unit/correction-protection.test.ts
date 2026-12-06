@@ -68,10 +68,9 @@ describe('personal dictionary correction protection', () => {
   });
 
   it('discards a suggestion that rewrites a protected token', async () => {
-    const { engine, textarea, onSuggestionAvailable } = createEngine(
-      'Ousseman wrote the report.',
-      ['Oussema'],
-    );
+    const { engine, textarea, onSuggestionAvailable } = createEngine('Ousseman wrote the report.', [
+      'Oussema',
+    ]);
 
     await typeAndWait(textarea, 'Oussema wrote teh report.');
 
@@ -82,11 +81,9 @@ describe('personal dictionary correction protection', () => {
   });
 
   it('discards an automatic correction that drops a protected token', async () => {
-    const { engine, textarea } = createEngine(
-      'wrote the report.',
-      ['Oussema'],
-      { mode: 'automatic' },
-    );
+    const { engine, textarea } = createEngine('wrote the report.', ['Oussema'], {
+      mode: 'automatic',
+    });
 
     await typeAndWait(textarea, 'Oussema wrote teh report.');
 
@@ -95,25 +92,21 @@ describe('personal dictionary correction protection', () => {
   });
 
   it('allows a correction that preserves protected tokens while fixing another word', async () => {
-    const { engine, textarea, onSuggestionAvailable } = createEngine(
-      'Oussema wrote the report.',
-      ['Oussema'],
-    );
+    const { engine, textarea, onSuggestionAvailable } = createEngine('Oussema wrote the report.', [
+      'Oussema',
+    ]);
 
     await typeAndWait(textarea, 'Oussema wrote teh report.');
 
     expect(onSuggestionAvailable).toHaveBeenCalledTimes(1);
-    expect(engine.getPendingSuggestion(textarea)?.correctedText).toBe(
-      'Oussema wrote the report.',
-    );
+    expect(engine.getPendingSuggestion(textarea)?.correctedText).toBe('Oussema wrote the report.');
     engine.stop();
   });
 
   it('is case-insensitive for protection', async () => {
-    const { engine, textarea, onSuggestionAvailable } = createEngine(
-      'OUSSEMAN wrote the report.',
-      ['Oussema'],
-    );
+    const { engine, textarea, onSuggestionAvailable } = createEngine('OUSSEMAN wrote the report.', [
+      'Oussema',
+    ]);
 
     await typeAndWait(textarea, 'OUSSEMA wrote teh report.');
 
@@ -123,10 +116,9 @@ describe('personal dictionary correction protection', () => {
   });
 
   it('does not protect a longer token that contains the entry', async () => {
-    const { engine, textarea, onSuggestionAvailable } = createEngine(
-      'Ousseman wrote the report.',
-      ['Oussema'],
-    );
+    const { engine, textarea, onSuggestionAvailable } = createEngine('Ousseman wrote the report.', [
+      'Oussema',
+    ]);
 
     await typeAndWait(textarea, 'Ousseman wrote teh report.');
 

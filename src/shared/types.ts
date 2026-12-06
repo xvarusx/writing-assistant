@@ -100,36 +100,6 @@ export interface OllamaClientConfig {
   disableThinking: boolean;
 }
 
-export interface ExtensionSettings {
-  enabled: boolean;
-  ollamaEndpoint: string;
-  model: string;
-  translationModel: string;
-  defaultLanguage: SupportedLanguage;
-  supportedLanguages: ReadonlyArray<LanguageCode>;
-  correctionMode: CorrectionMode;
-  debounceMs: number;
-  minTextLength: number;
-  autoCorrectEnabled: boolean;
-  suggestionsEnabled: boolean;
-  excludedDomains: string[];
-  excludedSelectors: string[];
-  keepAlive: string;
-  numCtx: number;
-  temperature: number;
-  requestTimeoutMs: number;
-  // Live spelling settings
-  liveSpellingEnabled: boolean;
-  liveSpellingSiteOverrides: Record<string, boolean>;
-  // Webmail insertion settings
-  webmailInsertionEnabled: boolean;
-  webmailInsertionFallbackNotify: boolean;
-  // Translation settings
-  translationSettings: TranslationSettings;
-  // Auto-correction settings
-  autoCorrectionSettings: AutoCorrectionSettings;
-}
-
 export type {
   CaretPosition,
   EditorInfo,
@@ -318,7 +288,31 @@ export interface ExtensionSettings {
   // Quick Actions Menu settings
   customPromptTemplates: SavedPromptTemplate[];
   lastRewriteOption: RewriteOptionId;
+  schemaVersion: number;
 }
+
+/**
+ * Recorded outcome of flattening a per-language conflict during migration.
+ * Persisted to `settings.migration.choices`; not a debug log.
+ */
+export interface MigrationChoice {
+  field: string;
+  chosen: 'en' | 'fr';
+  reason: 'timestamp' | 'english-fallback';
+}
+
+/**
+ * Partial copy of `T` where arrays are kept as-is (intentional replace
+ * semantics) and nested objects are recursively partial. Used for partial
+ * settings patches.
+ */
+export type DeepPartial<T> = {
+  [K in keyof T]?: T[K] extends readonly unknown[]
+    ? T[K]
+    : T[K] extends object
+      ? DeepPartial<T[K]>
+      : T[K];
+};
 
 // Message types for Quick Actions Menu
 export type ActionRequestType =

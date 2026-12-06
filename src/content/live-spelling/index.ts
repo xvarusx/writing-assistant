@@ -11,10 +11,27 @@ export { applyCorrection, verifySnapshot, computeNextText } from './replacement.
 import { LiveSpellingController } from './controller.ts';
 import { createContextMenuHandler } from './menu.ts';
 import type { ExtensionSettings } from '../../shared/types.ts';
+import { DEFAULT_SETTINGS } from '../../shared/default.ts';
+import type { GetSettingsResponse } from '../../shared/messages.ts';
 import { isEligibleField, isSupportedElement } from '../field-detector.ts';
-import { getChromeApi } from '../../shared/storage.ts';
-import { mergeExtensionSettings } from '../../shared/storage.ts';
+import { getChromeApi } from '../../lib/runtime.ts';
 import { sanitizePersonalDictionary } from '../../shared/dictionary.ts';
+
+async function readSettings(): Promise<ExtensionSettings> {
+  const chromeApi = getChromeApi();
+  if (!chromeApi?.runtime.sendMessage) {
+    return DEFAULT_SETTINGS;
+  }
+  try {
+    const response = await chromeApi.runtime.sendMessage<
+      { type: 'GET_SETTINGS' },
+      GetSettingsResponse
+    >({ type: 'GET_SETTINGS' });
+    return response.ok ? response.data : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
 
 /**
  * Initialize live spelling for the current page.
@@ -74,7 +91,8 @@ export function initLiveSpelling(config: {
   let storageListener:
     | ((
         changes: {
-          settings?: { newValue: unknown };
+          'settings.sync'?: { newValue: unknown };
+          'settings.local'?: { newValue: unknown };
           personalDictionary?: { newValue: unknown };
         },
         area: string,
@@ -82,12 +100,15 @@ export function initLiveSpelling(config: {
     | null = null;
   if (chromeApi?.storage.onChanged) {
     storageListener = (changes, areaName) => {
-      if (areaName !== 'local') return;
-      if (changes.settings) {
-        const nextSettings = mergeExtensionSettings(changes.settings.newValue);
-        controller.updateConfig(nextSettings);
+      const settingsChanged =
+        (areaName === 'sync' && changes['settings.sync'] !== undefined) ||
+        (areaName === 'local' && changes['settings.local'] !== undefined);
+      if (settingsChanged) {
+        void readSettings().then((nextSettings) => {
+          controller.updateConfig(nextSettings);
+        });
       }
-      if (changes.personalDictionary) {
+      if (areaName === 'local' && changes.personalDictionary) {
         controller.updateDictionary(
           sanitizePersonalDictionary(changes.personalDictionary.newValue),
         );

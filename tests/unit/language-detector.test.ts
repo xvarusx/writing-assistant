@@ -44,20 +44,22 @@ describe('LanguageDetector', () => {
     });
 
     it('detects French with accents', () => {
-      expect(detectLanguage('C\'est une très belle journée')).toBe('fr');
+      expect(detectLanguage("C'est une très belle journée")).toBe('fr');
       expect(detectLanguage('Où est-ce que tu vas ?')).toBe('fr');
     });
 
     it('handles long English text', () => {
-      const text = 'The quick brown fox jumps over the lazy dog. The dog was not amused by the fox. ' +
+      const text =
+        'The quick brown fox jumps over the lazy dog. The dog was not amused by the fox. ' +
         'This is a longer piece of text that should definitely be detected as English. ' +
         'We can add more sentences to make it even clearer. The language detector should work well.';
       expect(detectLanguage(text)).toBe('en');
     });
 
     it('handles long French text', () => {
-      const text = 'Le rapide renard brun saute par-dessus le chien paresseux. Le chien n\'était pas amusé. ' +
-        'C\'est un texte plus long qui devrait être détecté comme français. ' +
+      const text =
+        "Le rapide renard brun saute par-dessus le chien paresseux. Le chien n'était pas amusé. " +
+        "C'est un texte plus long qui devrait être détecté comme français. " +
         'Nous pouvons ajouter plus de phrases pour le rendre encore plus clair. Le détecteur devrait bien fonctionner.';
       expect(detectLanguage(text)).toBe('fr');
     });

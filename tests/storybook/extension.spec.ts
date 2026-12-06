@@ -75,8 +75,7 @@ async function readText(page: Page, text: string): Promise<Metrics> {
       throw new Error('No shadow root');
     }
     const element = [...root.querySelectorAll('*')].find(
-      (candidate) =>
-        candidate.children.length === 0 && candidate.textContent.trim() === needle,
+      (candidate) => candidate.children.length === 0 && candidate.textContent.trim() === needle,
     );
     if (!element) {
       throw new Error(`Text "${needle}" not found`);
@@ -114,12 +113,12 @@ test.describe('Extension / Status Row', () => {
   test('tones map to their semantic dot colours', async ({ page }) => {
     await openStory(page, 'extension-status-row--all-tones');
     const dots = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
-      return [...(root?.querySelectorAll('button[class*="w-[260px]"] > span:first-child') ?? [])].map(
-        (dot) => getComputedStyle(dot).backgroundColor,
-      );
+      return [
+        ...(root?.querySelectorAll('button[class*="w-[260px]"] > span:first-child') ?? []),
+      ].map((dot) => getComputedStyle(dot).backgroundColor);
     });
     expect(dots).toEqual([
       'rgb(21, 128, 61)',
@@ -132,8 +131,8 @@ test.describe('Extension / Status Row', () => {
   test('long values stay on one line', async ({ page }) => {
     await openStory(page, 'extension-status-row--long-value');
     const height = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       if (!root) {
         return null;
@@ -219,8 +218,8 @@ test.describe('Extension / Suggestion Card', () => {
   test('loading and error states expose status', async ({ page }) => {
     await openStory(page, 'extension-suggestion-card--loading');
     const busy = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       return root?.querySelector('[aria-busy="true"]') !== null;
     });
@@ -242,8 +241,8 @@ test.describe('Extension / Suggestion Popover', () => {
     expect(popover.paddingLeft).toBe('16px');
     expect(popover.paddingTop).toBe('16px');
     const cards = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       return root?.querySelectorAll('[class*="w-[336px]"]').length;
     });
@@ -267,13 +266,16 @@ test.describe('Extension / Correction Menu', () => {
     expect(row.background).toBe('rgb(245, 245, 245)');
 
     const second = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       const rows = [...(root?.querySelectorAll('[role=option]') ?? [])];
       const row2 = rows[1];
       return row2
-        ? { weight: getComputedStyle(row2).fontWeight, background: getComputedStyle(row2).backgroundColor }
+        ? {
+            weight: getComputedStyle(row2).fontWeight,
+            background: getComputedStyle(row2).backgroundColor,
+          }
         : null;
     });
     expect(second).toEqual({ weight: '400', background: 'rgba(0, 0, 0, 0)' });
@@ -282,8 +284,8 @@ test.describe('Extension / Correction Menu', () => {
   test('active row follows the activeIndex prop', async ({ page }) => {
     await openStory(page, 'extension-correction-menu--second-active');
     const active = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       return [...(root?.querySelectorAll('[role=option]') ?? [])].map((row) =>
         row.getAttribute('aria-selected'),
@@ -295,16 +297,16 @@ test.describe('Extension / Correction Menu', () => {
   test('keyboard navigation moves the active row', async ({ page }) => {
     await openStory(page, 'extension-correction-menu--interactive');
     await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       const first = root?.querySelector<HTMLElement>('[role=option]');
       first?.focus();
     });
     await page.keyboard.press('ArrowDown');
     const selected = await page.evaluate(() => {
-      const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-        .__LW_SHADOW_ROOTS__ ?? [];
+      const roots =
+        (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__ ?? [];
       const root = roots.filter((candidate) => candidate.host.isConnected).at(-1);
       return [...(root?.querySelectorAll('[role=option]') ?? [])].findIndex(
         (row) => row.getAttribute('aria-selected') === 'true',

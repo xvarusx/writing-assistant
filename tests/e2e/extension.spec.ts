@@ -14,22 +14,38 @@ const MOCK_ENDPOINT = 'http://127.0.0.1:11435';
 
 /** Points the real extension storage at the deterministic Ollama mock. */
 async function useMockBackend(context: BrowserContext): Promise<void> {
+  await patchStoredSettings(context, {
+    ollamaEndpoint: MOCK_ENDPOINT,
+    model: 'qwen2.5:7b',
+    translationModel: 'qwen2.5:7b',
+  });
+}
+
+/** Patch the split v2 settings areas the way the background store writes them. */
+async function patchStoredSettings(
+  context: BrowserContext,
+  syncPatch: Record<string, unknown>,
+  localPatch: Record<string, unknown> = {},
+): Promise<void> {
   let [worker] = context.serviceWorkers();
   if (!worker) {
     worker = await context.waitForEvent('serviceworker');
   }
-  await worker.evaluate(async (endpoint) => {
-    const stored = await chrome.storage.local.get('settings');
-    const current = (stored['settings'] ?? {}) as Record<string, unknown>;
-    await chrome.storage.local.set({
-      settings: {
-        ...current,
-        ollamaEndpoint: endpoint,
-        model: 'qwen2.5:7b',
-        translationModel: 'qwen2.5:7b',
-      },
-    });
-  }, MOCK_ENDPOINT);
+  await worker.evaluate(
+    async ({ syncPatch, localPatch }) => {
+      const storedSync = await chrome.storage.sync.get('settings.sync');
+      const storedLocal = await chrome.storage.local.get('settings.local');
+      const sync = (storedSync['settings.sync'] ?? {}) as Record<string, unknown>;
+      const local = (storedLocal['settings.local'] ?? {}) as Record<string, unknown>;
+      await chrome.storage.local.set({
+        'settings.local': { ...local, ...localPatch },
+      });
+      await chrome.storage.sync.set({
+        'settings.sync': { ...sync, ...syncPatch },
+      });
+    },
+    { syncPatch, localPatch },
+  );
 }
 
 async function openQuickActionsMenu(page: Page, fieldSelector: string): Promise<void> {
@@ -204,17 +220,7 @@ test.describe('Content script in-page UI', () => {
   });
 
   test('excluded domains disable the assistant', async ({ context }) => {
-    let [worker] = context.serviceWorkers();
-    if (!worker) {
-      worker = await context.waitForEvent('serviceworker');
-    }
-    await worker.evaluate(async () => {
-      const stored = await chrome.storage.local.get('settings');
-      const current = (stored['settings'] ?? {}) as Record<string, unknown>;
-      await chrome.storage.local.set({
-        settings: { ...current, excludedDomains: ['localhost'] },
-      });
-    });
+    await patchStoredSettings(context, {}, { excludedDomains: ['localhost'] });
 
     const page = await context.newPage();
     await page.goto('http://localhost:8892/fields.html');

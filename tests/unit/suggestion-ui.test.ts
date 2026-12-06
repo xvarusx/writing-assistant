@@ -64,7 +64,9 @@ const getContainer = (): HTMLElement => {
  * Wait for the quick actions menu to be visible in the shadow DOM.
  * The menu now has an animation phase, so we need to wait for it to become visible.
  */
-const waitForMenu = async (selector = '[data-slot="quick-actions-menu"]'): Promise<HTMLElement | null> => {
+const waitForMenu = async (
+  selector = '[data-slot="quick-actions-menu"]',
+): Promise<HTMLElement | null> => {
   const startTime = Date.now();
   const timeout = 1000;
   while (Date.now() - startTime < timeout) {
@@ -72,7 +74,7 @@ const waitForMenu = async (selector = '[data-slot="quick-actions-menu"]'): Promi
     if (menu && menu.offsetParent !== null) {
       return menu;
     }
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 10));
   }
   return getShadow().querySelector<HTMLElement>(selector);
 };
@@ -600,7 +602,9 @@ describe('SuggestionUI quick actions', () => {
   let ui: SuggestionUI;
   let onRunAction: Mock<(element: EditableFieldElement, request: unknown) => void>;
   let onCancelAction: Mock<(requestId: number) => void>;
-  let onReplaceResult: Mock<(element: EditableFieldElement, text: string, original: string) => boolean>;
+  let onReplaceResult: Mock<
+    (element: EditableFieldElement, text: string, original: string) => boolean
+  >;
   let onCopyResult: Mock<(text: string) => void>;
   let onSavePromptTemplate: Mock<(name: string, instruction: string) => void>;
   let onDeletePromptTemplate: Mock<(id: string) => void>;
@@ -648,7 +652,9 @@ describe('SuggestionUI quick actions', () => {
     });
   });
 
-  const waitForMenuLocal = async (selector = '[data-slot="quick-actions-menu"]'): Promise<HTMLElement | null> => {
+  const waitForMenuLocal = async (
+    selector = '[data-slot="quick-actions-menu"]',
+  ): Promise<HTMLElement | null> => {
     const startTime = Date.now();
     const timeout = 1000;
     while (Date.now() - startTime < timeout) {
@@ -656,7 +662,7 @@ describe('SuggestionUI quick actions', () => {
       if (menu && menu.offsetParent !== null) {
         return menu;
       }
-      await new Promise(resolve => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 10));
     }
     return shadow().querySelector<HTMLElement>(selector);
   };
@@ -719,9 +725,7 @@ describe('SuggestionUI quick actions', () => {
     expect(buttons).toEqual(expect.arrayContaining(['Copy', 'Retry', 'Replace', 'Close']));
 
     const find = (label: string): HTMLButtonElement | undefined =>
-      Array.from(shadow().querySelectorAll('button')).find((b) =>
-        b.textContent.includes(label),
-      );
+      Array.from(shadow().querySelectorAll('button')).find((b) => b.textContent.includes(label));
     find('Copy')?.click();
     expect(onCopyResult).toHaveBeenCalledWith('Short summary');
 
@@ -735,9 +739,9 @@ describe('SuggestionUI quick actions', () => {
     await waitForMenuLocal();
     clickAction('rewrite');
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const variant = Array.from(shadow().querySelectorAll<HTMLButtonElement>('[data-submenu] button')).find(
-      (button) => button.textContent.includes('Shorten'),
-    );
+    const variant = Array.from(
+      shadow().querySelectorAll<HTMLButtonElement>('[data-submenu] button'),
+    ).find((button) => button.textContent.includes('Shorten'));
     variant?.click();
 
     expect(onRewriteOptionChange).toHaveBeenCalledWith('shorten');
@@ -750,9 +754,7 @@ describe('SuggestionUI quick actions', () => {
   });
 
   it('shows saved templates and forwards save/delete', async () => {
-    ui.setTemplates([
-      { id: 'tpl-1', name: 'Tweet', instruction: 'Write a tweet', createdAt: 1 },
-    ]);
+    ui.setTemplates([{ id: 'tpl-1', name: 'Tweet', instruction: 'Write a tweet', createdAt: 1 }]);
     ui.showMenu(textarea);
     await waitForMenuLocal();
     clickAction('custom_prompt');

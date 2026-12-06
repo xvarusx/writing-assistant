@@ -9,10 +9,7 @@ interface AxeViolation {
 }
 
 interface AxeRuntime {
-  run(
-    context: unknown,
-    options?: unknown,
-  ): Promise<{ violations: AxeViolation[] }>;
+  run(context: unknown, options?: unknown): Promise<{ violations: AxeViolation[] }>;
 }
 
 /**
@@ -22,8 +19,7 @@ interface AxeRuntime {
  */
 export async function expectNoSeriousA11yViolations(page: Page): Promise<void> {
   await page.waitForFunction(() => {
-    const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
-      .__LW_SHADOW_ROOTS__;
+    const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] }).__LW_SHADOW_ROOTS__;
     return (roots?.length ?? 0) > 0;
   });
 

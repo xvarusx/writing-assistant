@@ -77,7 +77,11 @@ describe('dictionary protection', () => {
 
   it('rejects a correction that drops or rewrites a protected token', () => {
     expect(
-      preservesProtectedTokens('Oussema wrote teh report.', 'Ousseman wrote the report.', dictionary),
+      preservesProtectedTokens(
+        'Oussema wrote teh report.',
+        'Ousseman wrote the report.',
+        dictionary,
+      ),
     ).toBe(false);
     expect(preservesProtectedTokens('café is good', 'cafe is good', dictionary)).toBe(false);
   });

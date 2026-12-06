@@ -53,9 +53,7 @@ describe('normalizeExcludedDomains', () => {
   });
 
   it('falls back to the default for non-array values and drops invalid entries', () => {
-    expect(sanitizeExcludedDomains('example.com', ['fallback.test'])).toEqual([
-      'fallback.test',
-    ]);
+    expect(sanitizeExcludedDomains('example.com', ['fallback.test'])).toEqual(['fallback.test']);
     expect(sanitizeExcludedDomains(['example.com', '', 'bad host'])).toEqual(['example.com']);
   });
 });

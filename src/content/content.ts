@@ -1,9 +1,6 @@
 import { sanitizePersonalDictionary } from '../shared/dictionary.ts';
-import {
-  getChromeApi,
-  loadSettingsFromStorage,
-  mergeExtensionSettings,
-} from '../shared/storage.ts';
+import { DEFAULT_SETTINGS } from '../shared/default.ts';
+import { getChromeApi } from '../lib/runtime.ts';
 import type {
   ActionContext,
   ExtensionSettings,
@@ -34,6 +31,7 @@ import {
   type CustomPromptResponse,
   type DictionaryResponse,
   type ExplainTextResponse,
+  type GetSettingsResponse,
   type ImproveTextResponse,
   type OpenEmailComposerResponse,
   type RewriteTextResponse,
@@ -43,6 +41,7 @@ import {
 } from '../shared/messages.ts';
 import { initLiveSpelling } from './live-spelling/index.ts';
 import { initInsertionRuntime } from './insertion-runtime.ts';
+import { resolveTranslationRequest } from '../shared/translation.ts';
 
 /**
  * Maximum amount of text the suggestion panel will process in one request.
@@ -73,6 +72,27 @@ function toEngineConfig(settings: ExtensionSettings, personalDictionary: readonl
     autoCorrectShowHighlight: settings.autoCorrectionSettings.showHighlight,
     highlightDurationMs: settings.autoCorrectionSettings.highlightDurationMs,
   };
+}
+
+/**
+ * Content-layer read of the persisted settings. Settings are owned by the
+ * background store, so the content script asks for them over the message API
+ * instead of touching `chrome.storage` key layout directly.
+ */
+async function loadSettings(): Promise<ExtensionSettings> {
+  const chromeApi = getChromeApi();
+  if (!chromeApi?.runtime.sendMessage) {
+    return DEFAULT_SETTINGS;
+  }
+  try {
+    const response = await chromeApi.runtime.sendMessage<
+      { type: 'GET_SETTINGS' },
+      GetSettingsResponse
+    >({ type: 'GET_SETTINGS' });
+    return response.ok ? response.data : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
 }
 
 async function loadPersonalDictionary(): Promise<string[]> {
@@ -219,7 +239,7 @@ export function copyToClipboard(text: string): void {
 }
 
 async function initContentScript(): Promise<void> {
-  const settings = await loadSettingsFromStorage();
+  const settings = await loadSettings();
   let currentSettings = settings;
   let personalDictionary = await loadPersonalDictionary();
 
@@ -600,7 +620,12 @@ async function initContentScript(): Promise<void> {
             sourceLanguage = detected;
           }
           const targetLanguage =
-            context.selectedLanguage ?? resolveTargetLanguage(context.sourceText);
+            context.selectedLanguage ??
+            resolveTranslationRequest(
+              currentSettings.translationSettings,
+              detected === 'unknown' ? 'unknown' : detected,
+              location.hostname,
+            ).targetLanguage;
           const response = await chromeApi.runtime.sendMessage<
             {
               type: 'TRANSLATE_TEXT';
@@ -775,8 +800,11 @@ async function initContentScript(): Promise<void> {
     activeImprovementRequestId = improvementRequestId;
     activeSuggestionField = field;
 
-    const sourceLanguage = lang;
-    const targetLanguage = lang === 'en' ? 'fr' : 'en';
+    const { sourceLanguage, targetLanguage } = resolveTranslationRequest(
+      currentSettings.translationSettings,
+      lang,
+      location.hostname,
+    );
 
     ui.showSuggestionsLoading(field, { translation: true, improvement: true });
 
@@ -896,8 +924,11 @@ async function initContentScript(): Promise<void> {
       const currentRun = ++translationRun;
       activeTranslationRequestId = requestId;
 
-      const sourceLanguage = lang;
-      const targetLanguage = lang === 'en' ? 'fr' : 'en';
+      const { sourceLanguage, targetLanguage } = resolveTranslationRequest(
+        currentSettings.translationSettings,
+        lang,
+        location.hostname,
+      );
       ui.showTranslationLoading(field);
       const payload = {
         type: 'TRANSLATE_TEXT' as const,
@@ -1154,36 +1185,42 @@ async function initContentScript(): Promise<void> {
   );
 
   const chromeApi = getChromeApi();
+
+  function applySettings(nextSettings: ExtensionSettings): void {
+    currentSettings = nextSettings;
+    ui.setLastRewriteOption(nextSettings.lastRewriteOption);
+    ui.setTemplates(nextSettings.customPromptTemplates);
+    engine.updateConfig(toEngineConfig(nextSettings, personalDictionary));
+    liveSpelling.controller.updateConfig(nextSettings);
+    insertion.updateConfig(nextSettings);
+
+    if (isCurrentSiteExcluded()) {
+      cancelAllSuggestionRequests();
+      translationRun += 1;
+      improvementRun += 1;
+      activeSuggestionField = null;
+      if (ui.isOpen()) {
+        ui.dismiss();
+      }
+      hideIcon();
+      return;
+    }
+
+    const anchor = iconRenderer.getAnchorField();
+    if (anchor !== null && !isIconEligible(anchor)) {
+      hideIcon();
+    }
+  }
+
+  async function refreshSettingsFromStore(): Promise<void> {
+    applySettings(await loadSettings());
+  }
+
   if (chromeApi?.storage.onChanged) {
     chromeApi.storage.onChanged.addListener((changes, areaName) => {
       if (areaName === 'local') {
-        if (changes['settings']) {
-          const previousSettings = currentSettings;
-          const nextSettings = mergeExtensionSettings(changes['settings'].newValue);
-          currentSettings = nextSettings;
-          ui.setLastRewriteOption(nextSettings.lastRewriteOption);
-          ui.setTemplates(nextSettings.customPromptTemplates);
-          engine.updateConfig(toEngineConfig(nextSettings, personalDictionary));
-          liveSpelling.controller.updateConfig(nextSettings);
-          insertion.updateConfig(nextSettings);
-
-          const wasExcluded = isDomainExcluded(location.hostname, previousSettings.excludedDomains);
-          const isExcluded = isCurrentSiteExcluded();
-          if (!wasExcluded && isExcluded) {
-            cancelAllSuggestionRequests();
-            translationRun += 1;
-            improvementRun += 1;
-            activeSuggestionField = null;
-            if (ui.isOpen()) {
-              ui.dismiss();
-            }
-            hideIcon();
-          }
-
-          const anchor = iconRenderer.getAnchorField();
-          if (anchor !== null && !isIconEligible(anchor)) {
-            hideIcon();
-          }
+        if (changes['settings.local']) {
+          void refreshSettingsFromStore();
         }
 
         if (changes['personalDictionary']) {
@@ -1193,33 +1230,8 @@ async function initContentScript(): Promise<void> {
         }
       }
 
-      if (areaName === 'sync') {
-        if (changes['settings']) {
-          const nextSettings = mergeExtensionSettings(changes['settings'].newValue);
-          currentSettings = nextSettings;
-          ui.setLastRewriteOption(nextSettings.lastRewriteOption);
-          ui.setTemplates(nextSettings.customPromptTemplates);
-          engine.updateConfig(toEngineConfig(nextSettings, personalDictionary));
-          liveSpelling.controller.updateConfig(nextSettings);
-          insertion.updateConfig(nextSettings);
-
-          const isExcluded = isCurrentSiteExcluded();
-          if (isExcluded) {
-            cancelAllSuggestionRequests();
-            translationRun += 1;
-            improvementRun += 1;
-            activeSuggestionField = null;
-            if (ui.isOpen()) {
-              ui.dismiss();
-            }
-            hideIcon();
-          }
-
-          const anchor = iconRenderer.getAnchorField();
-          if (anchor !== null && !isIconEligible(anchor)) {
-            hideIcon();
-          }
-        }
+      if (areaName === 'sync' && changes['settings.sync']) {
+        void refreshSettingsFromStore();
       }
     });
   }
@@ -1285,6 +1297,13 @@ async function initContentScript(): Promise<void> {
 
       return false;
     });
+  }
+
+  // The user may focus an eligible field while settings are still loading;
+  // that `focusin` fires before the listeners above exist, so adopt it now.
+  const initiallyFocused = resolveEditableFieldFromTarget(document.activeElement);
+  if (initiallyFocused !== null && isIconEligible(initiallyFocused)) {
+    showIconForField(initiallyFocused);
   }
 }
 

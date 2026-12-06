@@ -8,17 +8,17 @@ import {
   type ExtensionMessage,
   type ExtensionResponse,
 } from '../shared/messages.ts';
+import { getChromeApi } from '../lib/runtime.ts';
 import {
-  getChromeApi,
-  loadSettingsFromStorage,
-  mergeExtensionSettings,
-} from '../shared/storage.ts';
+  loadSettings as loadStoredSettings,
+  migrateSettings,
+  saveSettings as saveStoredSettings,
+} from './settings/store.ts';
 import type {
   CorrectionInput,
+  DeepPartial,
   ExtensionSettings,
   OllamaClientConfig,
-  TranslationSettings,
-  AutoCorrectionSettings,
 } from '../shared/types.ts';
 import { OllamaClient } from './ollama-client.ts';
 import { createSpellHandler, loadPersonalDictionary } from './spell-service.ts';
@@ -26,7 +26,7 @@ import { createSpellHandler, loadPersonalDictionary } from './spell-service.ts';
 export interface ServiceWorkerDependencies {
   getSettings: () => Promise<ExtensionSettings>;
   createClient: (config: Partial<OllamaClientConfig>) => OllamaClient;
-  saveSettings?: (settings: ExtensionSettings) => Promise<void>;
+  saveSettings?: (patch: DeepPartial<ExtensionSettings>) => Promise<ExtensionSettings>;
   openComposerPopup?: () => Promise<void>;
 }
 
@@ -92,47 +92,6 @@ function buildClientConfig(
   };
 }
 
-async function persistSettings(settings: ExtensionSettings): Promise<void> {
-  const chromeApi = getChromeApi();
-  if (!chromeApi?.storage.local) {
-    return;
-  }
-  await chromeApi.storage.local.set({ settings });
-}
-
-async function saveSettingsToSync(settings: ExtensionSettings): Promise<void> {
-  const chromeApi = getChromeApi();
-  if (!chromeApi?.storage.sync) {
-    return;
-  }
-  await chromeApi.storage.sync.set({ settings });
-}
-
-function mergeTranslationSettings(
-  current: TranslationSettings,
-  patch: Partial<TranslationSettings>,
-): TranslationSettings {
-  return {
-    ...current,
-    ...patch,
-    recentlyUsedTargets: patch.recentlyUsedTargets ?? current.recentlyUsedTargets,
-    perSiteOverrides: patch.perSiteOverrides ?? current.perSiteOverrides,
-  };
-}
-
-function mergeAutoCorrectionSettings(
-  current: AutoCorrectionSettings,
-  patch: Partial<AutoCorrectionSettings>,
-): AutoCorrectionSettings {
-  return {
-    ...current,
-    ...patch,
-    ignoreList: patch.ignoreList ?? current.ignoreList,
-    perSiteDisabled: patch.perSiteDisabled ?? current.perSiteDisabled,
-    perLanguageEnabled: patch.perLanguageEnabled ?? current.perLanguageEnabled,
-  };
-}
-
 function invalidMessage(): ExtensionResponse<never> {
   return {
     ok: false,
@@ -166,6 +125,16 @@ function modelForTranslation(settings: ExtensionSettings, override: string | und
   return trimmedOverride !== undefined && trimmedOverride.length > 0
     ? trimmedOverride
     : settings.translationModel;
+}
+
+async function saveThroughDeps(
+  deps: ServiceWorkerDependencies,
+  patch: DeepPartial<ExtensionSettings>,
+): Promise<ExtensionSettings> {
+  if (deps.saveSettings) {
+    return deps.saveSettings(patch);
+  }
+  return saveStoredSettings(patch);
 }
 
 export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies) {
@@ -612,16 +581,7 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
         }
 
         case 'UPDATE_SETTINGS': {
-          const current = await deps.getSettings();
-          const updated = mergeExtensionSettings({
-            ...current,
-            ...message.settings,
-          });
-          if (deps.saveSettings) {
-            await deps.saveSettings(updated);
-          } else {
-            await persistSettings(updated);
-          }
+          const updated = await saveThroughDeps(deps, message.settings);
           return { ok: true, data: updated };
         }
 
@@ -631,23 +591,10 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
         }
 
         case 'UPDATE_TRANSLATION_SETTINGS': {
-          const current = await deps.getSettings();
-          const updatedTranslationSettings = mergeTranslationSettings(
-            current.translationSettings,
-            message.settings,
-          );
-          const updated = {
-            ...current,
-            translationSettings: updatedTranslationSettings,
-          };
-          if (deps.saveSettings) {
-            await deps.saveSettings(updated);
-          } else {
-            await persistSettings(updated);
-          }
-          // Broadcast to all tabs via storage.onChanged
-          await saveSettingsToSync(updated);
-          return { ok: true, data: updatedTranslationSettings };
+          const updated = await saveThroughDeps(deps, {
+            translationSettings: message.settings,
+          });
+          return { ok: true, data: updated.translationSettings };
         }
 
         case 'GET_AUTO_CORRECTION_SETTINGS': {
@@ -656,50 +603,30 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
         }
 
         case 'UPDATE_AUTO_CORRECTION_SETTINGS': {
-          const current = await deps.getSettings();
-          const updatedAutoCorrectionSettings = mergeAutoCorrectionSettings(
-            current.autoCorrectionSettings,
-            message.settings,
-          );
-          const updated = {
-            ...current,
-            autoCorrectionSettings: updatedAutoCorrectionSettings,
-          };
-          if (deps.saveSettings) {
-            await deps.saveSettings(updated);
-          } else {
-            await persistSettings(updated);
-          }
-          // Broadcast to all tabs via storage.onChanged
-          await saveSettingsToSync(updated);
-          return { ok: true, data: updatedAutoCorrectionSettings };
+          const updated = await saveThroughDeps(deps, {
+            autoCorrectionSettings: message.settings,
+          });
+          return { ok: true, data: updated.autoCorrectionSettings };
         }
 
         case 'SET_SITE_CORRECTION_DISABLED': {
           const current = await deps.getSettings();
           const msg = message as { hostname: string; disabled: boolean };
           const normalizedHostname = msg.hostname.toLowerCase();
-          const siteOverrides = { ...current.autoCorrectionSettings.perSiteDisabled };
+          const siteOverrides: Record<string, boolean> = {};
+          for (const [host, disabled] of Object.entries(
+            current.autoCorrectionSettings.perSiteDisabled,
+          )) {
+            if (host !== normalizedHostname) {
+              siteOverrides[host] = disabled;
+            }
+          }
           if (msg.disabled) {
             siteOverrides[normalizedHostname] = true;
-          } else {
-            const { [normalizedHostname]: _, ...rest } = siteOverrides;
-            Object.assign(siteOverrides, rest);
           }
-          const updatedAutoCorrectionSettings = {
-            ...current.autoCorrectionSettings,
-            perSiteDisabled: siteOverrides,
-          };
-          const updated = {
-            ...current,
-            autoCorrectionSettings: updatedAutoCorrectionSettings,
-          };
-          if (deps.saveSettings) {
-            await deps.saveSettings(updated);
-          } else {
-            await persistSettings(updated);
-          }
-          await saveSettingsToSync(updated);
+          await saveThroughDeps(deps, {
+            autoCorrectionSettings: { perSiteDisabled: siteOverrides },
+          });
           return { ok: true, data: { success: true } };
         }
 
@@ -781,12 +708,15 @@ export function createExtensionMessageProcessor(deps: ServiceWorkerDependencies)
 const spellHandler = createSpellHandler();
 
 const defaultProcessor = createExtensionMessageProcessor({
-  getSettings: loadSettingsFromStorage,
+  getSettings: () => loadStoredSettings(),
   createClient: (config) => new OllamaClient(config),
 });
 
 const runtimeChrome = getChromeApi();
 if (runtimeChrome) {
+  runtimeChrome.runtime.onInstalled.addListener(() => {
+    void migrateSettings().catch(() => undefined);
+  });
   runtimeChrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     void defaultProcessor.processMessage(message, sender).then((response) => {
       sendResponse(response);

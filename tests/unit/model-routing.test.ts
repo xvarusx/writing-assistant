@@ -37,15 +37,13 @@ function createRecordingClient() {
       language: input.language,
       model: 'recorded',
     })),
-    transformText: vi.fn(
-      (input: { requestId: number; text: string; action: 'make_formal' }) => ({
-        requestId: input.requestId,
-        originalText: input.text,
-        transformedText: input.text,
-        action: input.action,
-        model: 'recorded',
-      }),
-    ),
+    transformText: vi.fn((input: { requestId: number; text: string; action: 'make_formal' }) => ({
+      requestId: input.requestId,
+      originalText: input.text,
+      transformedText: input.text,
+      action: input.action,
+      model: 'recorded',
+    })),
     generateEmailDraft: vi.fn((input: { requestId: number }) => ({
       requestId: input.requestId,
       subject: 'Subject',

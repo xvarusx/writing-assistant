@@ -13,7 +13,8 @@ import { Button } from '../../components/ui/button.tsx';
 import { SuggestionCard } from '../../components/extension/suggestion-card.tsx';
 import { SuggestionPopover } from '../../components/extension/suggestion-popover.tsx';
 import type { PendingSuggestion } from '../correction-engine.ts';
-import type { SerializedError } from '../../shared/types.ts';
+import type { SerializedError, LanguageCode, SupportedLanguage } from '../../shared/types.ts';
+import { getLanguageName } from '../../shared/languages.ts';
 import type { TransformAction } from '../../prompts/rewriting.ts';
 
 export interface PendingTransformation {
@@ -25,8 +26,8 @@ export interface PendingTransformation {
 export interface TranslationState {
   originalText: string;
   translatedText: string;
-  sourceLanguage: 'en' | 'fr';
-  targetLanguage: 'en' | 'fr';
+  sourceLanguage: SupportedLanguage;
+  targetLanguage: LanguageCode;
   status: 'loading' | 'complete' | 'error';
 }
 
@@ -74,8 +75,6 @@ export interface SuggestionViewProps {
   onFixSpelling: () => void;
   onDraftEmail: () => void;
 }
-
-const languageNames: Record<'en' | 'fr', string> = { en: 'English', fr: 'French' };
 
 const rewriteActions: Array<{ action: TransformAction; label: string }> = [
   { action: 'make_formal', label: 'Make Formal' },
@@ -427,7 +426,7 @@ export function SuggestionView(props: SuggestionViewProps): React.JSX.Element | 
             kindLabel={
               translation.status === 'loading'
                 ? 'Translating…'
-                : `${languageNames[translation.sourceLanguage]} → ${languageNames[translation.targetLanguage]}`
+                : `${getLanguageName(translation.sourceLanguage)} → ${getLanguageName(translation.targetLanguage)}`
             }
             original={translation.originalText}
             suggestion={translation.translatedText}
@@ -451,7 +450,7 @@ export function SuggestionView(props: SuggestionViewProps): React.JSX.Element | 
             kindLabel={
               improvement.status === 'loading'
                 ? 'Improving…'
-                : `Improved (${languageNames[improvement.language]})`
+                : `Improved (${getLanguageName(improvement.language)})`
             }
             original={improvement.originalText}
             suggestion={improvement.improvedText}

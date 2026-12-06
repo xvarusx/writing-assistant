@@ -27,6 +27,7 @@ import type {
   SavedPromptTemplate,
   SerializedError,
   LanguageCode,
+  SupportedLanguage,
 } from '../shared/types.ts';
 import type { TransformAction } from '../prompts/rewriting.ts';
 import {
@@ -356,8 +357,8 @@ export class SuggestionUI {
       translation: {
         originalText: string;
         translatedText: string;
-        sourceLanguage: 'en' | 'fr';
-        targetLanguage: 'en' | 'fr';
+        sourceLanguage: SupportedLanguage;
+        targetLanguage: LanguageCode;
       };
       improvement: {
         originalText: string;
