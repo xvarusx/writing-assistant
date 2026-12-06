@@ -12,6 +12,7 @@ import type {
   CorrectionMode,
   ExtensionSettings,
   LanguageCode,
+  ModelProvider,
   RewriteOptionId,
   SavedPromptTemplate,
   SupportedLanguage,
@@ -21,6 +22,16 @@ import type {
 export const SETTINGS_SCHEMA_VERSION = 2;
 
 export const DEFAULT_OLLAMA_ENDPOINT = 'http://127.0.0.1:11434';
+export const DEFAULT_MODEL_ENDPOINTS: Record<ModelProvider, string> = {
+  ollama: DEFAULT_OLLAMA_ENDPOINT,
+  vllm: 'http://127.0.0.1:8000/v1',
+  'lm-studio': 'http://127.0.0.1:1234/v1',
+  'llama.cpp': 'http://127.0.0.1:8080/v1',
+};
+
+export function isValidModelProvider(value: unknown): value is ModelProvider {
+  return value === 'ollama' || value === 'vllm' || value === 'lm-studio' || value === 'llama.cpp';
+}
 export const DEFAULT_MODEL = 'qwen3:4b';
 export const DEFAULT_TRANSLATION_MODEL = 'translategemma:4b';
 export const DEFAULT_NUM_CTX = 4096;
@@ -77,6 +88,7 @@ export const DEFAULT_AUTO_CORRECTION_SETTINGS: AutoCorrectionSettings = {
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
   ollamaEndpoint: DEFAULT_OLLAMA_ENDPOINT,
+  modelProvider: 'ollama',
   model: DEFAULT_MODEL,
   translationModel: DEFAULT_TRANSLATION_MODEL,
   defaultLanguage: 'auto',
@@ -315,9 +327,11 @@ export function sanitizeAutoCorrectionSettings(value: unknown): AutoCorrectionSe
 /** Validate an arbitrary stored value into a complete, schema-v2 snapshot. */
 export function sanitizeSettings(value: unknown): ExtensionSettings {
   const r = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  const modelProvider = isValidModelProvider(r.modelProvider) ? r.modelProvider : 'ollama';
   return {
     enabled: sanitizeBoolean(r.enabled, DEFAULT_SETTINGS.enabled),
-    ollamaEndpoint: sanitizeEndpoint(r.ollamaEndpoint),
+    ollamaEndpoint: sanitizeEndpoint(r.ollamaEndpoint, DEFAULT_MODEL_ENDPOINTS[modelProvider]),
+    modelProvider,
     model: sanitizeModel(r.model, DEFAULT_SETTINGS.model),
     translationModel: sanitizeModel(r.translationModel, DEFAULT_SETTINGS.translationModel),
     defaultLanguage: isValidSupportedLanguage(r.defaultLanguage)
