@@ -100,8 +100,8 @@ Open the extension → **Options** (or right-click icon → Options):
 | Setting | Description | Default |
 |---------|-------------|---------|
 | **Enabled** | Master toggle | On |
-| **Correction mode** | `suggestion` (ask first) or `automatic` (apply immediately) | `suggestion` |
-| **Language** | Auto-detect, English, French | `auto` |
+| **Automatic correction** | Automatically correct spelling and writing while typing | Off |
+| **Writing language** | Automatically detect the language being used; supports all configured languages | Automatic |
 | **Inference provider** | Ollama, vLLM, LM Studio or llama.cpp | `Ollama` |
 | **Server endpoint** | Local server URL; OpenAI-compatible providers use `/v1` | Provider default |
 | **Model** | Correction model name | `qwen3:4b` |
