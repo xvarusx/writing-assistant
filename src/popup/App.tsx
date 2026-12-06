@@ -111,7 +111,7 @@ function StatusPanel(): React.JSX.Element {
   const [settings, setSettings] = React.useState<ExtensionSettings>(DEFAULT_SETTINGS);
   const [connection, setConnection] = React.useState<ConnectionStatus | null>(null);
   const [checking, setChecking] = React.useState(true);
-  const [statusText, setStatusText] = React.useState('Checking local Ollama...');
+  const [statusText, setStatusText] = React.useState('Checking local inference server...');
   const [corsBlocked, setCorsBlocked] = React.useState(false);
 
   const refresh = React.useCallback(async () => {
