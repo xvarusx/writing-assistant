@@ -26,7 +26,6 @@ export interface ToolbarPopupProps extends React.HTMLAttributes<HTMLDivElement> 
   /** Overrides the primary action label (defaults to the connection state). */
   primaryLabel?: string;
   onFeatureChange?: (feature: keyof ToolbarFeatures, value: boolean) => void;
-  onOpenLanguage?: () => void;
   onOpenSites?: () => void;
   onSettings?: () => void;
   onPrimaryAction?: () => void;
@@ -65,7 +64,6 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
       featureLabels,
       primaryLabel,
       onFeatureChange,
-      onOpenLanguage,
       onOpenSites,
       onSettings,
       onPrimaryAction,
