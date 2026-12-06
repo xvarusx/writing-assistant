@@ -17,11 +17,6 @@
     "test:storybook": "playwright test -c playwright.storybook.config.ts",
     "test:e2e": "playwright test -c playwright.extension.config.ts"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild"
-    ]
-  },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
