@@ -446,7 +446,7 @@ function OptionsApp(): React.JSX.Element {
             </p>
 
             <div className="mt-3">
-              <Label htmlFor="model-select">Correction model</Label>
+              <Label htmlFor="model-select">Writing model</Label>
             </div>
             <div className="mt-2 flex items-center gap-2.5">
               <Select
