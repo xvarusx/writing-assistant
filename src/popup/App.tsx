@@ -473,7 +473,7 @@ function EmailPanel(): React.JSX.Element {
 
 function App(): React.JSX.Element {
   return (
-    <div className="w-[360px] bg-background p-3 text-foreground">
+    <div className="w-[340px] bg-background p-3 text-foreground">
       <Tabs defaultValue="status">
         <TabsList>
           <TabsTrigger value="status">Status</TabsTrigger>
