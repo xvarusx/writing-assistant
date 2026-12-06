@@ -63,7 +63,7 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
       <div
         ref={ref}
         className={cn(
-          'flex w-[336px] max-w-full flex-col gap-4 rounded-lg bg-card p-5 text-card-foreground ring-1 ring-inset ring-border',
+          'flex w-[336px] max-w-full flex-col gap-3 rounded-lg bg-card p-4 text-card-foreground ring-1 ring-inset ring-border',
           className,
         )}
         aria-busy={busy || undefined}
@@ -90,7 +90,7 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
           </Button>
         </div>
 
-        <div className="flex min-h-[93px] flex-col gap-3">
+        <div className="flex min-h-[72px] flex-col gap-2.5">
           {state === 'loading' ? (
             <div className="flex flex-col gap-2" aria-label="Generating suggestion">
               <Skeleton className="w-full" />
