@@ -181,7 +181,9 @@ function OptionsApp(): React.JSX.Element {
     const timeout = window.setTimeout(() => {
       void draftController.save();
     }, 700);
-    return () => window.clearTimeout(timeout);
+    return () => {
+      window.clearTimeout(timeout);
+    };
   }, [draft, dirty, saving, error, draftController]);
 
   React.useEffect(() => {
