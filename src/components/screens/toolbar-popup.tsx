@@ -42,10 +42,10 @@ const defaultFeatures: ToolbarFeatures = {
 };
 
 const defaultFeatureLabels: Array<[keyof ToolbarFeatures, string]> = [
-  ['spelling', 'Spelling'],
-  ['tone', 'Tone improvements'],
-  ['translation', 'Translation'],
-  ['generation', 'Text generation (:::)'],
+  ['spelling', 'Live spelling'],
+  ['tone', 'Writing suggestions'],
+  ['translation', 'Automatic correction'],
+  ['generation', 'Webmail insertion'],
 ];
 
 /**
@@ -59,7 +59,7 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
       className,
       status = 'disconnected',
       model = '—',
-      language = 'Auto (EN/FR)',
+      language = 'Auto-detect · all supported languages',
       sites = '12 active',
       features = defaultFeatures,
       featureLabels,
@@ -128,8 +128,6 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
           tone="idle"
           label="Language"
           value={language}
-          chevron
-          onClick={onOpenLanguage}
           className="w-full"
         />
         <StatusRow
@@ -166,7 +164,7 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
       <div className="mt-2.5 flex flex-col gap-2">
         <Button onClick={onPrimaryAction}>
           <Play aria-hidden="true" />
-          {primaryLabel ?? (status === 'connected' ? 'Test connection' : 'Start Ollama')}
+          {primaryLabel ?? (status === 'connected' ? 'Test connection' : 'Start local inference server')}
         </Button>
         <Button variant="outline" onClick={onOpenSettings}>
           <Settings aria-hidden="true" />
