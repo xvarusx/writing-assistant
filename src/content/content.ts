@@ -1,25 +1,48 @@
+import { sanitizePersonalDictionary } from '../shared/dictionary.ts';
 import {
   getChromeApi,
   loadSettingsFromStorage,
   mergeExtensionSettings,
 } from '../shared/storage.ts';
-import type { ExtensionSettings } from '../shared/types.ts';
+import type {
+  ActionContext,
+  ExtensionSettings,
+  ResultError,
+  RewriteOptionId,
+  SavedPromptTemplate,
+  SerializedError,
+  LanguageCode,
+  SupportedLanguage,
+} from '../shared/types.ts';
+import { isValidLanguageCode } from '../shared/languages.ts';
 import { WritingCorrectionEngine } from './correction-engine.ts';
 import {
   resolveEditableFieldFromTarget,
   isEligibleField,
+  isDomainExcluded,
   type EditableFieldElement,
 } from './field-detector.ts';
 import { readFieldText, replaceFieldRange } from './field-text.ts';
 import { captureSelection } from './cursor-manager.ts';
-import { SuggestionUI } from './suggestion-ui.ts';
+import { SuggestionUI } from './suggestion-ui.tsx';
 import { SuggestionIconRenderer } from './icon-renderer.ts';
 import { detectLanguage } from './language-detector.ts';
-import type {
-  CancelRequestResponse,
-  ImproveTextResponse,
-  TranslateTextResponse,
+import { nextRequestId } from '../shared/request-id.ts';
+import {
+  OPEN_EMAIL_COMPOSER_TYPE,
+  type CancelRequestResponse,
+  type CustomPromptResponse,
+  type DictionaryResponse,
+  type ExplainTextResponse,
+  type ImproveTextResponse,
+  type OpenEmailComposerResponse,
+  type RewriteTextResponse,
+  type SummarizeTextResponse,
+  type TranslateTextResponse,
+  type UpdateSettingsResponse,
 } from '../shared/messages.ts';
+import { initLiveSpelling } from './live-spelling/index.ts';
+import { initInsertionRuntime } from './insertion-runtime.ts';
 
 /**
  * Maximum amount of text the suggestion panel will process in one request.
@@ -27,7 +50,10 @@ import type {
  */
 const MAX_SUGGESTION_TEXT_LENGTH = 5000;
 
-function toEngineConfig(settings: ExtensionSettings) {
+function toEngineConfig(
+  settings: ExtensionSettings,
+  personalDictionary: readonly string[],
+) {
   return {
     enabled: settings.enabled,
     mode: settings.correctionMode,
@@ -37,7 +63,35 @@ function toEngineConfig(settings: ExtensionSettings) {
     minTextLength: settings.minTextLength,
     excludedDomains: settings.excludedDomains,
     excludedSelectors: settings.excludedSelectors,
+    personalDictionary,
+    // Auto-correction settings
+    autoCorrectEnabled: settings.autoCorrectionSettings.enabled,
+    autoCorrectDebounceMs: 50,
+    autoCorrectMinWordLength: 2,
+    autoCorrectMaxWordLength: 50,
+    autoCorrectLanguage: settings.defaultLanguage,
+    autoCorrectIgnoreList: settings.autoCorrectionSettings.ignoreList,
+    autoCorrectPerLanguageEnabled: settings.autoCorrectionSettings.perLanguageEnabled,
+    autoCorrectPerSiteDisabled: settings.autoCorrectionSettings.perSiteDisabled,
+    autoCorrectShowHighlight: settings.autoCorrectionSettings.showHighlight,
+    highlightDurationMs: settings.autoCorrectionSettings.highlightDurationMs,
   };
+}
+
+async function loadPersonalDictionary(): Promise<string[]> {
+  const chromeApi = getChromeApi();
+  if (!chromeApi?.runtime.sendMessage) {
+    return [];
+  }
+  try {
+    const response = await chromeApi.runtime.sendMessage<
+      { type: 'GET_DICTIONARY' },
+      DictionaryResponse
+    >({ type: 'GET_DICTIONARY' });
+    return response.ok ? sanitizePersonalDictionary(response.data.words) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -127,19 +181,35 @@ export function insertEmailDraft(
  * replaced. Uses the shared text model so native undo and React inputs keep
  * working.
  */
-export function applySuggestionText(element: EditableFieldElement, text: string): void {
+export function applySuggestionText(
+  element: EditableFieldElement,
+  text: string,
+  expectedOriginalText: string,
+): boolean {
   if (!element.isConnected) {
-    return;
+    return false;
   }
   const current = readFieldText(element);
   const selection = captureSelection(element);
-  if (selection && selection.end > selection.start) {
+  const hasSelection = selection !== null && selection.end > selection.start;
+  const selectionStillMatches =
+    hasSelection && current.slice(selection.start, selection.end) === expectedOriginalText;
+
+  // Discard a stale suggestion when the user edited the field after it was
+  // generated. A selection-only request can still match even though the full
+  // field differs from the requested snippet.
+  if (current !== expectedOriginalText && !selectionStillMatches) {
+    return false;
+  }
+
+  if (hasSelection) {
     replaceFieldRange(element, selection.start, selection.end, text, text);
   } else {
     replaceFieldRange(element, 0, current.length, text, text);
   }
   element.dispatchEvent(new Event('input', { bubbles: true }));
   element.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
 }
 
 /** Copies text to the clipboard, ignoring failures (e.g. missing permission). */
@@ -153,6 +223,16 @@ export function copyToClipboard(text: string): void {
 
 async function initContentScript(): Promise<void> {
   const settings = await loadSettingsFromStorage();
+  let currentSettings = settings;
+  let personalDictionary = await loadPersonalDictionary();
+
+  // Every frame runs the insertion pipeline so cross-origin iframe editors can
+  // be reached over postMessage. The suggestion UI and runtime message handling
+  // belong to the top frame only.
+  const insertion = initInsertionRuntime({ settings });
+  if (window.top !== window) {
+    return;
+  }
 
   const ui = new SuggestionUI({
     onAccept: (element) => {
@@ -176,9 +256,15 @@ async function initContentScript(): Promise<void> {
     onAcceptTransformation: (element, original, transformed) => {
       engine.applyTransformation(element, original, transformed);
     },
+    onFixSpelling: (element) => {
+      engine.scheduleCorrection(element);
+    },
+    onDraftEmail: (element) => {
+      void openEmailComposer(element);
+    },
     // New callbacks for translation/improvement suggestions
-    onReplaceTranslation: (element, text) => {
-      applySuggestionText(element, text);
+    onReplaceTranslation: (element, text, originalText) => {
+      return applySuggestionText(element, text, originalText);
     },
     onCopyTranslation: (text) => {
       copyToClipboard(text);
@@ -186,8 +272,8 @@ async function initContentScript(): Promise<void> {
     onRegenerateTranslation: (element) => {
       void requestSuggestionPart(element, 'translation');
     },
-    onReplaceImprovement: (element, text) => {
-      applySuggestionText(element, text);
+    onReplaceImprovement: (element, text, originalText) => {
+      return applySuggestionText(element, text, originalText);
     },
     onCopyImprovement: (text) => {
       copyToClipboard(text);
@@ -195,18 +281,49 @@ async function initContentScript(): Promise<void> {
     onRegenerateImprovement: (element) => {
       void requestSuggestionPart(element, 'improvement');
     },
-    onRetrySuggestions: (element) => {
-      void requestSuggestions(element);
+    onRetrySuggestions: (element, language) => {
+      void requestSuggestions(element, language);
     },
+    getIconRect: () => iconRenderer.getButtonRect(),
     onDismiss: (element) => {
-      if (element.isConnected && isEligibleField(element)) {
+      cancelAllSuggestionRequests();
+      translationRun += 1;
+      improvementRun += 1;
+      activeSuggestionField = null;
+      if (element.isConnected && isIconEligible(element)) {
         showIconForField(element);
       }
     },
+    onRunAction: (element, request) => {
+      activeSuggestionField = element;
+      void runAction(element, request);
+    },
+    onCancelAction: (requestId) => {
+      cancelSuggestionRequest(requestId);
+    },
+    onReplaceResult: (element, text, expectedOriginalText) => {
+      return applySuggestionText(element, text, expectedOriginalText);
+    },
+    onCopyResult: (text) => {
+      copyToClipboard(text);
+    },
+    onSavePromptTemplate: (name, instruction) => {
+      void savePromptTemplate(name, instruction);
+    },
+    onDeletePromptTemplate: (id) => {
+      void deletePromptTemplate(id);
+    },
+    onRewriteOptionChange: (option) => {
+      void persistSettingsPatch({ lastRewriteOption: option });
+    },
+    resolveTargetLanguage: (sourceText) => resolveTargetLanguage(sourceText),
   });
 
+  ui.setLastRewriteOption(settings.lastRewriteOption);
+  ui.setTemplates(settings.customPromptTemplates);
+
   const engine = new WritingCorrectionEngine({
-    ...toEngineConfig(settings),
+    ...toEngineConfig(settings, personalDictionary),
     hostname: location.hostname,
     onStatusChange: (event) => {
       if (event.status === 'loading') {
@@ -237,11 +354,350 @@ async function initContentScript(): Promise<void> {
   // Icon renderer for the suggestion icon
   const iconRenderer = new SuggestionIconRenderer();
 
+  // Expose icon surface predicate for outside-click exemption in SuggestionUI
+  (window as unknown as { __LW_ICON_SURFACE__?: (node: Node) => boolean }).__LW_ICON_SURFACE__ = (node) =>
+    iconRenderer.contains(node);
+
   engine.start();
 
-  // Track the currently active field for suggestions
-  let activeRequestId: number | null = null;
-  let suggestionRun = 0;
+  // Initialize live spelling controller
+  const liveSpelling = initLiveSpelling({
+    settings: currentSettings,
+    hostname: location.hostname,
+    dictionary: personalDictionary,
+  });
+
+  // Track the currently active field and in-flight suggestion requests.
+  let activeTranslationRequestId: number | null = null;
+  let activeImprovementRequestId: number | null = null;
+  let activeSuggestionField: EditableFieldElement | null = null;
+  let translationRun = 0;
+  let improvementRun = 0;
+
+  /** Whether the field may receive the suggestion icon under current settings. */
+  function isIconEligible(element: EditableFieldElement): boolean {
+    if (!currentSettings.enabled) {
+      return false;
+    }
+    if (isDomainExcluded(location.hostname, currentSettings.excludedDomains)) {
+      return false;
+    }
+    return isEligibleField(element, {
+      excludedSelectors: currentSettings.excludedSelectors,
+    });
+  }
+
+  function isCurrentSiteExcluded(): boolean {
+    return isDomainExcluded(location.hostname, currentSettings.excludedDomains);
+  }
+
+  function showDomainExcluded(field: EditableFieldElement): void {
+    ui.showError(field, {
+      code: 'DOMAIN_EXCLUDED',
+      message: 'Local Writer is disabled on this site.',
+      retryable: false,
+    });
+  }
+
+  async function openEmailComposer(field: EditableFieldElement): Promise<void> {
+    if (!currentSettings.enabled || isCurrentSiteExcluded()) {
+      showDomainExcluded(field);
+      return;
+    }
+    const chromeApi = getChromeApi();
+    if (!chromeApi?.runtime.sendMessage) {
+      showMessagingUnavailable(field);
+      return;
+    }
+    try {
+      const response = await chromeApi.runtime.sendMessage<
+        { type: typeof OPEN_EMAIL_COMPOSER_TYPE },
+        OpenEmailComposerResponse
+      >({ type: OPEN_EMAIL_COMPOSER_TYPE });
+      if (!response.ok) {
+        ui.showError(field, response.error);
+      }
+    } catch (error) {
+      showSuggestionFailure(field, error);
+    }
+  }
+
+  function cancelSuggestionRequest(requestId: number | null): void {
+    if (requestId === null) {
+      return;
+    }
+    const chromeApi = getChromeApi();
+    if (!chromeApi?.runtime.sendMessage) {
+      return;
+    }
+    void chromeApi.runtime
+      .sendMessage<{ type: 'CANCEL_REQUEST'; requestId: number }, CancelRequestResponse>({
+        type: 'CANCEL_REQUEST',
+        requestId,
+      })
+      .catch(() => undefined);
+  }
+
+  function cancelAllSuggestionRequests(): void {
+    cancelSuggestionRequest(activeTranslationRequestId);
+    cancelSuggestionRequest(activeImprovementRequestId);
+    activeTranslationRequestId = null;
+    activeImprovementRequestId = null;
+  }
+
+  // ===== Quick Actions Menu plumbing =====
+
+  type ActionKind = 'summarize' | 'explain' | 'translate' | 'rewrite' | 'custom_prompt';
+
+  interface ActionRunRequest {
+    action: ActionKind;
+    requestId: number;
+    context: ActionContext;
+  }
+
+  /** Fields whose translate source could not be detected once; retries guess. */
+  const translateDetectionRetries = new WeakMap<EditableFieldElement, string>();
+
+  function resolveTargetLanguage(sourceText: string): LanguageCode {
+    const configured = currentSettings.translationSettings.targetLanguage;
+    if (isValidLanguageCode(configured)) {
+      return configured;
+    }
+    return detectLanguage(sourceText) === 'en' ? 'fr' : 'en';
+  }
+
+  function toResultError(error: SerializedError): ResultError {
+    const supported: ReadonlyArray<ResultError['code']> = [
+      'STREAMING_CANCELLED',
+      'LANGUAGE_DETECTION_FAILED',
+      'CONNECTION_FAILED',
+      'MODEL_NOT_FOUND',
+      'TIMEOUT',
+      'HTTP_ERROR',
+    ];
+    const code = supported.includes(error.code as ResultError['code'])
+      ? (error.code as ResultError['code'])
+      : 'CONNECTION_FAILED';
+    return {
+      code,
+      message: error.message,
+      retryable: error.retryable,
+      ...(error.code === 'LANGUAGE_DETECTION_FAILED' ? { manualLanguageSelector: true } : {}),
+    };
+  }
+
+  function failAction(requestId: number, message: string, retryable = true): void {
+    ui.failResult(requestId, {
+      code: 'CONNECTION_FAILED',
+      message,
+      retryable,
+    });
+  }
+
+  async function runAction(
+    element: EditableFieldElement,
+    request: ActionRunRequest,
+  ): Promise<void> {
+    if (!currentSettings.enabled || isCurrentSiteExcluded()) {
+      failAction(request.requestId, 'Local Writer is disabled on this site.', false);
+      return;
+    }
+    const chromeApi = getChromeApi();
+    if (!chromeApi?.runtime.sendMessage) {
+      failAction(request.requestId, 'Chrome runtime messaging unavailable. Reload the page.', true);
+      return;
+    }
+
+    const { action, requestId, context } = request;
+
+    try {
+      switch (action) {
+        case 'summarize': {
+          const response = await chromeApi.runtime.sendMessage<
+            { type: 'SUMMARIZE_TEXT'; requestId: number; text: string },
+            SummarizeTextResponse
+          >({ type: 'SUMMARIZE_TEXT', requestId, text: context.sourceText });
+          if (!response.ok) {
+            ui.failResult(requestId, toResultError(response.error));
+            return;
+          }
+          ui.completeResult(requestId, response.data.improvedText);
+          return;
+        }
+        case 'explain': {
+          const response = await chromeApi.runtime.sendMessage<
+            { type: 'EXPLAIN_TEXT'; requestId: number; text: string },
+            ExplainTextResponse
+          >({ type: 'EXPLAIN_TEXT', requestId, text: context.sourceText });
+          if (!response.ok) {
+            ui.failResult(requestId, toResultError(response.error));
+            return;
+          }
+          ui.completeResult(requestId, response.data.improvedText);
+          return;
+        }
+        case 'rewrite': {
+          const variant: RewriteOptionId =
+            context.rewriteVariant ?? currentSettings.lastRewriteOption;
+          const response = await chromeApi.runtime.sendMessage<
+            { type: 'REWRITE_TEXT'; requestId: number; text: string; variant: RewriteOptionId },
+            RewriteTextResponse
+          >({ type: 'REWRITE_TEXT', requestId, text: context.sourceText, variant });
+          if (!response.ok) {
+            ui.failResult(requestId, toResultError(response.error));
+            return;
+          }
+          ui.completeResult(requestId, response.data.improvedText);
+          return;
+        }
+        case 'custom_prompt': {
+          const instruction = context.customInstruction?.trim() ?? '';
+          if (instruction.length === 0) {
+            ui.failResult(requestId, {
+              code: 'CONNECTION_FAILED',
+              message: 'Enter an instruction to run.',
+              retryable: false,
+            });
+            return;
+          }
+          const response = await chromeApi.runtime.sendMessage<
+            {
+              type: 'CUSTOM_PROMPT';
+              requestId: number;
+              instruction: string;
+              contextText?: string;
+            },
+            CustomPromptResponse
+          >({
+            type: 'CUSTOM_PROMPT',
+            requestId,
+            instruction,
+            ...(context.sourceText.length > 0 ? { contextText: context.sourceText } : {}),
+          });
+          if (!response.ok) {
+            ui.failResult(requestId, toResultError(response.error));
+            return;
+          }
+          ui.completeResult(requestId, response.data.improvedText);
+          return;
+        }
+        case 'translate': {
+          const detected = detectLanguage(context.sourceText);
+          const previouslyFailed =
+            translateDetectionRetries.get(element) === context.sourceText;
+          let sourceLanguage: SupportedLanguage;
+          if (detected === 'unknown') {
+            if (!previouslyFailed) {
+              translateDetectionRetries.set(element, context.sourceText);
+              ui.failResult(requestId, {
+                code: 'LANGUAGE_DETECTION_FAILED',
+                message:
+                  "Couldn't detect the language. Choose the target language and retry, or type a longer sentence.",
+                retryable: true,
+                manualLanguageSelector: true,
+              });
+              return;
+            }
+            sourceLanguage = context.selectedLanguage === 'en' ? 'fr' : 'en';
+          } else {
+            sourceLanguage = detected;
+          }
+          const targetLanguage = context.selectedLanguage ?? resolveTargetLanguage(context.sourceText);
+          const response = await chromeApi.runtime.sendMessage<
+            {
+              type: 'TRANSLATE_TEXT';
+              requestId: number;
+              text: string;
+              sourceLanguage: SupportedLanguage;
+              targetLanguage: LanguageCode;
+            },
+            TranslateTextResponse
+          >({
+            type: 'TRANSLATE_TEXT',
+            requestId,
+            text: context.sourceText,
+            sourceLanguage,
+            targetLanguage,
+          });
+          if (!response.ok) {
+            ui.failResult(requestId, toResultError(response.error));
+            return;
+          }
+          ui.completeResult(requestId, response.data.translatedText);
+          return;
+        }
+      }
+    } catch (error) {
+      ui.failResult(requestId, {
+        code: 'CONNECTION_FAILED',
+        message:
+          error instanceof Error ? error.message : 'Failed to connect to the suggestion service.',
+        retryable: true,
+      });
+    }
+  }
+
+  async function persistSettingsPatch(patch: Partial<ExtensionSettings>): Promise<void> {
+    const chromeApi = getChromeApi();
+    if (!chromeApi?.runtime.sendMessage) {
+      return;
+    }
+    try {
+      const response = await chromeApi.runtime.sendMessage<
+        { type: 'UPDATE_SETTINGS'; settings: Partial<ExtensionSettings> },
+        UpdateSettingsResponse
+      >({ type: 'UPDATE_SETTINGS', settings: patch });
+      if (response.ok) {
+        currentSettings = response.data;
+      }
+    } catch {
+      // Storage failures should not break the in-page surface.
+    }
+  }
+
+  function createTemplateId(): string {
+    try {
+      return crypto.randomUUID();
+    } catch {
+      return `tpl-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`;
+    }
+  }
+
+  async function savePromptTemplate(name: string, instruction: string): Promise<void> {
+    const template: SavedPromptTemplate = {
+      id: createTemplateId(),
+      name: name.trim().slice(0, 100),
+      instruction: instruction.trim().slice(0, 2000),
+      createdAt: Date.now(),
+    };
+    const templates = [template, ...currentSettings.customPromptTemplates].slice(0, 50);
+    await persistSettingsPatch({ customPromptTemplates: templates });
+    ui.setTemplates(currentSettings.customPromptTemplates);
+  }
+
+  async function deletePromptTemplate(id: string): Promise<void> {
+    const templates = currentSettings.customPromptTemplates.filter(
+      (template) => template.id !== id,
+    );
+    await persistSettingsPatch({ customPromptTemplates: templates });
+    ui.setTemplates(currentSettings.customPromptTemplates);
+  }
+
+  function showMessagingUnavailable(field: EditableFieldElement): void {
+    ui.showError(field, {
+      code: 'CONNECTION_FAILED',
+      message: 'Chrome runtime messaging unavailable. Reload the page and try again.',
+      retryable: true,
+    });
+  }
+
+  function showSuggestionFailure(field: EditableFieldElement, error: unknown): void {
+    ui.showError(field, {
+      code: 'CONNECTION_FAILED',
+      message: error instanceof Error ? error.message : 'Failed to connect to suggestion service',
+      retryable: true,
+    });
+  }
 
   /**
    * Resolves the text to send for suggestions, applying the empty-field and
@@ -275,176 +731,75 @@ async function initContentScript(): Promise<void> {
 
   /**
    * Requests translation and improvement suggestions for the given field.
-   * Runs language detection locally, then sends parallel requests to the background.
+   * Runs language detection locally, then renders each suggestion as soon as it
+   * resolves so neither one waits for the other.
    */
-  async function requestSuggestions(field: EditableFieldElement): Promise<void> {
+  async function requestSuggestions(
+    field: EditableFieldElement,
+    languageOverride?: 'en' | 'fr',
+  ): Promise<void> {
+    if (!currentSettings.enabled || isCurrentSiteExcluded()) {
+      showDomainExcluded(field);
+      return;
+    }
     const text = resolveSuggestionText(field);
     if (text === null) {
       return;
     }
 
-    // Detect language locally
-    const lang = detectLanguage(text);
+    activeSuggestionField = field;
+
+    // Detect language locally unless the user picked one in the error card.
+    const lang = languageOverride ?? detectLanguage(text);
     if (lang === 'unknown') {
       ui.showError(field, {
         code: 'INVALID_INPUT',
-        message: 'Could not detect language. Please select text manually.',
-        retryable: false,
+        message:
+          "Couldn't detect the language. Try typing a longer sentence or choose a language manually.",
+        retryable: true,
       });
       return;
     }
 
     const chromeApi = getChromeApi();
     if (!chromeApi?.runtime.sendMessage) {
-      ui.showError(field, {
-        code: 'CONNECTION_FAILED',
-        message: 'Chrome runtime messaging unavailable. Reload the page and try again.',
-        retryable: true,
-      });
+      showMessagingUnavailable(field);
       return;
     }
 
-    // Cancel any in-flight suggestion requests so the worker stops generating.
-    if (activeRequestId !== null) {
-      const previousId = activeRequestId;
-      void chromeApi.runtime
-        .sendMessage<{ type: 'CANCEL_REQUEST'; requestId: number }, CancelRequestResponse>({
-          type: 'CANCEL_REQUEST',
-          requestId: previousId,
-        })
-        .catch(() => undefined);
-    }
-
-    const run = ++suggestionRun;
-    const requestId = Date.now();
-    activeRequestId = requestId;
+    // Cancel obsolete work, then start a fresh pair of requests.
+    cancelAllSuggestionRequests();
+    const translationRequestId = nextRequestId();
+    const improvementRequestId = nextRequestId();
+    const currentTranslationRun = ++translationRun;
+    const currentImprovementRun = ++improvementRun;
+    activeTranslationRequestId = translationRequestId;
+    activeImprovementRequestId = improvementRequestId;
+    activeSuggestionField = field;
 
     const sourceLanguage = lang;
     const targetLanguage = lang === 'en' ? 'fr' : 'en';
 
-    // Show loading state
     ui.showSuggestionsLoading(field, { translation: true, improvement: true });
 
     const translatePayload = {
       type: 'TRANSLATE_TEXT' as const,
-      requestId,
+      requestId: translationRequestId,
       text,
       sourceLanguage,
       targetLanguage,
     };
     const improvePayload = {
       type: 'IMPROVE_TEXT' as const,
-      requestId,
+      requestId: improvementRequestId,
       text,
       language: lang,
     };
 
-    try {
-      const [translateResponse, improveResponse] = await Promise.all([
-        chromeApi.runtime.sendMessage<typeof translatePayload, TranslateTextResponse>(
-          translatePayload,
-        ),
-        chromeApi.runtime.sendMessage<typeof improvePayload, ImproveTextResponse>(improvePayload),
-      ]);
-
-      // Ignore stale responses (a newer request has started since).
-      if (run !== suggestionRun) {
-        return;
-      }
-
-      if (!translateResponse.ok) {
-        ui.showError(field, translateResponse.error);
-        return;
-      }
-      if (!improveResponse.ok) {
-        ui.showError(field, improveResponse.error);
-        return;
-      }
-
-      ui.showSuggestions(field, {
-        translation: {
-          originalText: text,
-          translatedText: translateResponse.data.translatedText,
-          sourceLanguage,
-          targetLanguage,
-        },
-        improvement: {
-          originalText: text,
-          improvedText: improveResponse.data.improvedText,
-          language: lang,
-        },
-      });
-    } catch (error) {
-      if (run !== suggestionRun) {
-        return;
-      }
-      ui.showError(field, {
-        code: 'CONNECTION_FAILED',
-        message:
-          error instanceof Error ? error.message : 'Failed to connect to suggestion service',
-        retryable: true,
-      });
-    } finally {
-      if (activeRequestId === requestId) {
-        activeRequestId = null;
-      }
-    }
-  }
-
-  /**
-   * Regenerates a single suggestion (translation or improvement) while keeping
-   * the other one on screen. Used by the per-suggestion "Regenerate" buttons.
-   */
-  async function requestSuggestionPart(
-    field: EditableFieldElement,
-    part: 'translation' | 'improvement',
-  ): Promise<void> {
-    const text = resolveSuggestionText(field);
-    if (text === null) {
-      return;
-    }
-
-    const lang = detectLanguage(text);
-    if (lang === 'unknown') {
-      ui.showError(field, {
-        code: 'INVALID_INPUT',
-        message: 'Could not detect language. Please select text manually.',
-        retryable: false,
-      });
-      return;
-    }
-
-    const chromeApi = getChromeApi();
-    if (!chromeApi?.runtime.sendMessage) {
-      ui.showError(field, {
-        code: 'CONNECTION_FAILED',
-        message: 'Chrome runtime messaging unavailable. Reload the page and try again.',
-        retryable: true,
-      });
-      return;
-    }
-
-    const run = ++suggestionRun;
-    const requestId = Date.now();
-    activeRequestId = requestId;
-
-    try {
-      if (part === 'translation') {
-        const sourceLanguage = lang;
-        const targetLanguage = lang === 'en' ? 'fr' : 'en';
-        ui.showTranslationLoading(field);
-        const payload = {
-          type: 'TRANSLATE_TEXT' as const,
-          requestId,
-          text,
-          sourceLanguage,
-          targetLanguage,
-        };
-        const response = await chromeApi.runtime.sendMessage<
-          typeof payload,
-          TranslateTextResponse
-        >(payload);
-        if (run !== suggestionRun) {
+    const translationPromise = chromeApi.runtime
+      .sendMessage<typeof translatePayload, TranslateTextResponse>(translatePayload)
+      .then((response) => {
+        if (currentTranslationRun !== translationRun) {
           return;
         }
         if (!response.ok) {
@@ -457,19 +812,23 @@ async function initContentScript(): Promise<void> {
           sourceLanguage,
           targetLanguage,
         });
-      } else {
-        ui.showImprovementLoading(field);
-        const payload = {
-          type: 'IMPROVE_TEXT' as const,
-          requestId,
-          text,
-          language: lang,
-        };
-        const response = await chromeApi.runtime.sendMessage<
-          typeof payload,
-          ImproveTextResponse
-        >(payload);
-        if (run !== suggestionRun) {
+      })
+      .catch((error: unknown) => {
+        if (currentTranslationRun !== translationRun) {
+          return;
+        }
+        showSuggestionFailure(field, error);
+      })
+      .finally(() => {
+        if (activeTranslationRequestId === translationRequestId) {
+          activeTranslationRequestId = null;
+        }
+      });
+
+    const improvementPromise = chromeApi.runtime
+      .sendMessage<typeof improvePayload, ImproveTextResponse>(improvePayload)
+      .then((response) => {
+        if (currentImprovementRun !== improvementRun) {
           return;
         }
         if (!response.ok) {
@@ -481,20 +840,140 @@ async function initContentScript(): Promise<void> {
           improvedText: response.data.improvedText,
           language: lang,
         });
-      }
-    } catch (error) {
-      if (run !== suggestionRun) {
-        return;
-      }
+      })
+      .catch((error: unknown) => {
+        if (currentImprovementRun !== improvementRun) {
+          return;
+        }
+        showSuggestionFailure(field, error);
+      })
+      .finally(() => {
+        if (activeImprovementRequestId === improvementRequestId) {
+          activeImprovementRequestId = null;
+        }
+      });
+
+    await Promise.allSettled([translationPromise, improvementPromise]);
+  }
+
+  /**
+   * Regenerates a single suggestion (translation or improvement) while keeping
+   * the other one on screen. Used by the per-suggestion "Regenerate" buttons.
+   */
+  async function requestSuggestionPart(
+    field: EditableFieldElement,
+    part: 'translation' | 'improvement',
+  ): Promise<void> {
+    if (!currentSettings.enabled || isCurrentSiteExcluded()) {
+      showDomainExcluded(field);
+      return;
+    }
+    const text = resolveSuggestionText(field);
+    if (text === null) {
+      return;
+    }
+
+    activeSuggestionField = field;
+
+    const lang = detectLanguage(text);
+    if (lang === 'unknown') {
       ui.showError(field, {
-        code: 'CONNECTION_FAILED',
+        code: 'INVALID_INPUT',
         message:
-          error instanceof Error ? error.message : 'Failed to connect to suggestion service',
+          "Couldn't detect the language. Try typing a longer sentence or choose a language manually.",
         retryable: true,
       });
+      return;
+    }
+
+    const chromeApi = getChromeApi();
+    if (!chromeApi?.runtime.sendMessage) {
+      showMessagingUnavailable(field);
+      return;
+    }
+
+    if (part === 'translation') {
+      cancelSuggestionRequest(activeTranslationRequestId);
+      const requestId = nextRequestId();
+      const currentRun = ++translationRun;
+      activeTranslationRequestId = requestId;
+
+      const sourceLanguage = lang;
+      const targetLanguage = lang === 'en' ? 'fr' : 'en';
+      ui.showTranslationLoading(field);
+      const payload = {
+        type: 'TRANSLATE_TEXT' as const,
+        requestId,
+        text,
+        sourceLanguage,
+        targetLanguage,
+      };
+      try {
+        const response = await chromeApi.runtime.sendMessage<typeof payload, TranslateTextResponse>(
+          payload,
+        );
+        if (currentRun !== translationRun) {
+          return;
+        }
+        if (!response.ok) {
+          ui.showError(field, response.error);
+          return;
+        }
+        ui.showTranslation(field, {
+          originalText: text,
+          translatedText: response.data.translatedText,
+          sourceLanguage,
+          targetLanguage,
+        });
+      } catch (error) {
+        if (currentRun !== translationRun) {
+          return;
+        }
+        showSuggestionFailure(field, error);
+      } finally {
+        if (activeTranslationRequestId === requestId) {
+          activeTranslationRequestId = null;
+        }
+      }
+      return;
+    }
+
+    cancelSuggestionRequest(activeImprovementRequestId);
+    const requestId = nextRequestId();
+    const currentRun = ++improvementRun;
+    activeImprovementRequestId = requestId;
+
+    ui.showImprovementLoading(field);
+    const payload = {
+      type: 'IMPROVE_TEXT' as const,
+      requestId,
+      text,
+      language: lang,
+    };
+    try {
+      const response = await chromeApi.runtime.sendMessage<typeof payload, ImproveTextResponse>(
+        payload,
+      );
+      if (currentRun !== improvementRun) {
+        return;
+      }
+      if (!response.ok) {
+        ui.showError(field, response.error);
+        return;
+      }
+      ui.showImprovement(field, {
+        originalText: text,
+        improvedText: response.data.improvedText,
+        language: lang,
+      });
+    } catch (error) {
+      if (currentRun !== improvementRun) {
+        return;
+      }
+      showSuggestionFailure(field, error);
     } finally {
-      if (activeRequestId === requestId) {
-        activeRequestId = null;
+      if (activeImprovementRequestId === requestId) {
+        activeImprovementRequestId = null;
       }
     }
   }
@@ -502,7 +981,8 @@ async function initContentScript(): Promise<void> {
   // Show/hide icon handlers
   function showIconForField(field: EditableFieldElement): void {
     iconRenderer.showFor(field, () => {
-      void requestSuggestions(field);
+      activeSuggestionField = field;
+      ui.showMenu(field);
     });
   }
 
@@ -510,20 +990,32 @@ async function initContentScript(): Promise<void> {
     iconRenderer.hide();
   }
 
+  /** Single visibility predicate combining pointer, focus, and panel state. */
+  function keepIconVisible(): boolean {
+    return (
+      iconRenderer.isFocused() ||
+      iconRenderer.isPointerOver() ||
+      ui.isPanelFocused() ||
+      ui.isOpen()
+    );
+  }
+
   // Track hover/focus state
   let hoverTimeout: ReturnType<typeof setTimeout> | null = null;
   let focusTimeout: ReturnType<typeof setTimeout> | null = null;
+  const ICON_SHOW_DELAY_MS = 50;
+  const ICON_HIDE_GRACE_MS = 200;
 
   // Wire up focus/hover via direct event listeners on document
   document.addEventListener(
     'focusin',
     (event) => {
       const field = resolveEditableFieldFromTarget(event.target);
-      if (field && isEligibleField(field)) {
+      if (field && isIconEligible(field)) {
         if (focusTimeout) clearTimeout(focusTimeout);
         focusTimeout = setTimeout(() => {
           showIconForField(field);
-        }, 50);
+        }, ICON_SHOW_DELAY_MS);
       }
     },
     true,
@@ -534,13 +1026,19 @@ async function initContentScript(): Promise<void> {
     (event) => {
       const field = resolveEditableFieldFromTarget(event.target);
       if (field) {
+        if (ui.isErrorOpen() && activeSuggestionField === field) {
+          const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+          if (!next || (!ui.contains(next) && !iconRenderer.contains(next))) {
+            ui.dismiss();
+          }
+        }
+
         if (focusTimeout) clearTimeout(focusTimeout);
         focusTimeout = setTimeout(() => {
-          // Don't hide if the icon or panel is focused/open
-          if (!iconRenderer.isFocused() && !ui.isPanelFocused() && !ui.isOpen()) {
+          if (!keepIconVisible()) {
             hideIcon();
           }
-        }, 100);
+        }, ICON_HIDE_GRACE_MS);
       }
     },
     true,
@@ -550,9 +1048,16 @@ async function initContentScript(): Promise<void> {
     'mouseover',
     (event) => {
       const field = resolveEditableFieldFromTarget(event.target);
-      if (field && isEligibleField(field)) {
-            if (hoverTimeout) clearTimeout(hoverTimeout);
-        hoverTimeout = setTimeout(() => { showIconForField(field); }, 100);
+      if (field && isIconEligible(field)) {
+        if (hoverTimeout) clearTimeout(hoverTimeout);
+        hoverTimeout = setTimeout(() => {
+          showIconForField(field);
+        }, ICON_SHOW_DELAY_MS);
+      }
+      // Also cancel hide when pointer enters the icon itself
+      if (iconRenderer.contains(event.target as Node | null)) {
+        if (hoverTimeout) clearTimeout(hoverTimeout);
+        if (focusTimeout) clearTimeout(focusTimeout);
       }
     },
     true,
@@ -565,11 +1070,66 @@ async function initContentScript(): Promise<void> {
       if (field) {
         if (hoverTimeout) clearTimeout(hoverTimeout);
         hoverTimeout = setTimeout(() => {
-          // Don't hide if the icon or panel is focused/hovered/open
-          if (!iconRenderer.isFocused() && !ui.isPanelFocused() && !ui.isOpen()) {
+          if (!keepIconVisible()) {
             hideIcon();
           }
-        }, 200);
+        }, ICON_HIDE_GRACE_MS);
+      }
+      // Also schedule hide when pointer leaves the icon
+      if (iconRenderer.contains(event.target as Node | null)) {
+        if (hoverTimeout) clearTimeout(hoverTimeout);
+        hoverTimeout = setTimeout(() => {
+          if (!keepIconVisible()) {
+            hideIcon();
+          }
+        }, ICON_HIDE_GRACE_MS);
+      }
+    },
+    true,
+  );
+
+  // Keyboard: Tab from field to icon
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
+        return;
+      }
+      const field = resolveEditableFieldFromTarget(event.target);
+      if (field && isIconEligible(field)) {
+        // Ensure icon is shown for this field before focus moves
+        if (focusTimeout) clearTimeout(focusTimeout);
+        showIconForField(field);
+        // Focus the icon on next tick so the show animation completes
+        setTimeout(() => {
+          if (iconRenderer.getAnchorField() === field) {
+            iconRenderer.focus();
+          }
+        }, 0);
+      }
+    },
+    true,
+  );
+
+  // Editing the field invalidates in-flight suggestions and stale results.
+  document.addEventListener(
+    'input',
+    (event) => {
+      const field = resolveEditableFieldFromTarget(event.target);
+      if (!field || activeSuggestionField !== field) {
+        return;
+      }
+      const hadActiveRequest =
+        activeTranslationRequestId !== null || activeImprovementRequestId !== null;
+      if (!hadActiveRequest && !ui.isOpen()) {
+        return;
+      }
+      cancelAllSuggestionRequests();
+      translationRun += 1;
+      improvementRun += 1;
+      activeSuggestionField = null;
+      if (ui.isOpen()) {
+        ui.dismiss();
       }
     },
     true,
@@ -588,6 +1148,11 @@ async function initContentScript(): Promise<void> {
         return;
       }
       event.preventDefault();
+      if (isCurrentSiteExcluded()) {
+        showDomainExcluded(field);
+        return;
+      }
+      activeSuggestionField = field;
       ui.showAssistant(field);
     },
     true,
@@ -596,11 +1161,76 @@ async function initContentScript(): Promise<void> {
   const chromeApi = getChromeApi();
   if (chromeApi?.storage.onChanged) {
     chromeApi.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== 'local' || !changes['settings']) {
-        return;
+      if (areaName === 'local') {
+        if (changes['settings']) {
+          const previousSettings = currentSettings;
+          const nextSettings = mergeExtensionSettings(changes['settings'].newValue);
+          currentSettings = nextSettings;
+          ui.setLastRewriteOption(nextSettings.lastRewriteOption);
+          ui.setTemplates(nextSettings.customPromptTemplates);
+          engine.updateConfig(toEngineConfig(nextSettings, personalDictionary));
+          liveSpelling.controller.updateConfig(nextSettings);
+          insertion.updateConfig(nextSettings);
+
+          const wasExcluded = isDomainExcluded(
+            location.hostname,
+            previousSettings.excludedDomains,
+          );
+          const isExcluded = isCurrentSiteExcluded();
+          if (!wasExcluded && isExcluded) {
+            cancelAllSuggestionRequests();
+            translationRun += 1;
+            improvementRun += 1;
+            activeSuggestionField = null;
+            if (ui.isOpen()) {
+              ui.dismiss();
+            }
+            hideIcon();
+          }
+
+          const anchor = iconRenderer.getAnchorField();
+          if (anchor !== null && !isIconEligible(anchor)) {
+            hideIcon();
+          }
+        }
+
+        if (changes['personalDictionary']) {
+          personalDictionary = sanitizePersonalDictionary(
+            changes['personalDictionary'].newValue,
+          );
+          engine.updateConfig({ personalDictionary });
+          liveSpelling.controller.updateDictionary(personalDictionary);
+        }
       }
-      const nextSettings = mergeExtensionSettings(changes['settings'].newValue);
-      engine.updateConfig(toEngineConfig(nextSettings));
+
+      if (areaName === 'sync') {
+        if (changes['settings']) {
+          const nextSettings = mergeExtensionSettings(changes['settings'].newValue);
+          currentSettings = nextSettings;
+          ui.setLastRewriteOption(nextSettings.lastRewriteOption);
+          ui.setTemplates(nextSettings.customPromptTemplates);
+          engine.updateConfig(toEngineConfig(nextSettings, personalDictionary));
+          liveSpelling.controller.updateConfig(nextSettings);
+          insertion.updateConfig(nextSettings);
+
+          const isExcluded = isCurrentSiteExcluded();
+          if (isExcluded) {
+            cancelAllSuggestionRequests();
+            translationRun += 1;
+            improvementRun += 1;
+            activeSuggestionField = null;
+            if (ui.isOpen()) {
+              ui.dismiss();
+            }
+            hideIcon();
+          }
+
+          const anchor = iconRenderer.getAnchorField();
+          if (anchor !== null && !isIconEligible(anchor)) {
+            hideIcon();
+          }
+        }
+      }
     });
   }
 
@@ -612,13 +1242,57 @@ async function initContentScript(): Promise<void> {
         (message as { type?: unknown }).type === 'INSERT_EMAIL_DRAFT'
       ) {
         const payload = message as { subject?: unknown; body?: unknown };
-        const result =
-          typeof payload.subject === 'string' && typeof payload.body === 'string'
-            ? insertEmailDraft(payload.subject, payload.body)
-            : { subject: false, body: false };
-        sendResponse({ ok: true, data: result });
+        if (typeof payload.subject !== 'string' || typeof payload.body !== 'string') {
+          sendResponse({ ok: true, data: { subject: false, body: false } });
+          return true;
+        }
+        if (!currentSettings.enabled || isCurrentSiteExcluded()) {
+          sendResponse({ ok: true, data: { subject: false, body: false } });
+          return true;
+        }
+        const subjectText = payload.subject;
+        const bodyText = payload.body;
+        void (async () => {
+          const composer = findWebmailComposer();
+          const subject = composer.subject
+            ? insertTextIntoField(composer.subject, subjectText)
+            : false;
+          const bodyElement = composer.body;
+          const tracked = insertion.controller.getTargetElement();
+          const bodyResult =
+            bodyElement && tracked !== bodyElement
+              ? await insertion.controller.insertIntoElement(bodyElement, bodyText)
+              : await insertion.controller.insertText(bodyText);
+          sendResponse({ ok: true, data: { subject, body: bodyResult.success } });
+        })();
         return true;
       }
+
+      // Handle GET_PAGE_CONTEXT for popup
+      if (
+        typeof message === 'object' &&
+        message !== null &&
+        (message as { type?: unknown }).type === 'GET_PAGE_CONTEXT'
+      ) {
+        const field = resolveEditableFieldFromTarget(document.activeElement);
+        const excluded = isCurrentSiteExcluded();
+        sendResponse({
+          ok: true,
+          data: {
+            hostname: location.hostname,
+            href: location.href,
+            excluded,
+            eligible:
+              !excluded &&
+              field !== null &&
+              isEligibleField(field, {
+                excludedSelectors: currentSettings.excludedSelectors,
+              }),
+          },
+        });
+        return true;
+      }
+
       return false;
     });
   }

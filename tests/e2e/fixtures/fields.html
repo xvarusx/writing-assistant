@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>Local Writer e2e fixture</title>
+    <style>
+      body {
+        font: 16px/1.5 system-ui, sans-serif;
+        margin: 0;
+        padding: 24px;
+        background: #ffffff;
+        color: #111111;
+      }
+      main {
+        display: grid;
+        gap: 20px;
+        max-width: 720px;
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        margin-bottom: 4px;
+      }
+      textarea,
+      input,
+      [contenteditable] {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 44px;
+        padding: 10px;
+        border: 1px solid #999999;
+        border-radius: 4px;
+        background: #ffffff;
+        color: #111111;
+      }
+      [contenteditable] {
+        min-height: 96px;
+      }
+      .narrow {
+        max-width: 320px;
+      }
+
+      /* Hostile host-page styles. ?hostile=1 enables them to prove the
+         extension's closed shadow root does not inherit or leak. */
+      body.hostile * {
+        font-family: 'Comic Sans MS', 'Comic Sans', cursive !important;
+        letter-spacing: 3px !important;
+      }
+      body.hostile div {
+        border: 4px dashed #ff00ff !important;
+        padding: 18px !important;
+        background: #eaffea !important;
+      }
+      body.hostile button {
+        background: #ffff00 !important;
+        color: #ff0000 !important;
+        border-radius: 0 !important;
+        font-size: 30px !important;
+      }
+      body.hostile span {
+        font-size: 34px !important;
+        color: #ff00ff !important;
+      }
+      body.hostile {
+        font-size: 22px !important;
+        line-height: 3 !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Local Writer fixture</h1>
+
+      <section>
+        <label for="message">Textarea</label>
+        <textarea id="message" rows="4">Thanks for the quick turnaround, I will review the draft this afternoon.</textarea>
+      </section>
+
+      <section>
+        <label for="french">Textarea (French)</label>
+        <textarea id="french" rows="3">Merci pour ta reactivite, je relis le brouillon cet apres-midi.</textarea>
+      </section>
+
+      <section>
+        <label for="rich">Contenteditable</label>
+        <div id="rich" contenteditable="true" role="textbox" aria-multiline="true">
+          Thanks for the quick turnaround, I will review the draft this afternoon.
+        </div>
+      </section>
+
+      <section class="narrow">
+        <label for="email">Email input</label>
+        <input id="email" type="email" value="oussema@example.com" />
+      </section>
+
+      <section class="narrow">
+        <label for="password">Password input (must never be read)</label>
+        <input id="password" type="password" value="correct horse battery staple" />
+      </section>
+
+      <section class="narrow">
+        <label for="short">Short field for 320px checks</label>
+        <textarea id="short" rows="2">Type ::: to generate text</textarea>
+      </section>
+
+      <section>
+        <label for="long">Long text</label>
+        <textarea id="long" rows="6">I wanted to follow up on the proposal we discussed last week and check whether you had any questions about the timeline, the budget, or the scope before we move ahead with the next phase of the project.</textarea>
+      </section>
+    </main>
+    <script>
+      if (new URLSearchParams(location.search).get('hostile') === '1') {
+        document.body.classList.add('hostile');
+      }
+    </script>
+  </body>
+</html>

@@ -18,7 +18,7 @@ export type FieldPopoverProps = { className?: string } & (
  *   correction  shell 360 with 8px padding, borderless 260px menu stretched
  *   suggestion  360px card with 16px padding
  *   generation  360px hook card with 14px padding
- *   multi       shell 360 with 12px padding around two 336px cards
+ *   multi       shell 360 with 16px padding around two 336px cards
  */
 const FieldPopover = React.forwardRef<HTMLDivElement, FieldPopoverProps>(
   ({ className, ...props }, ref) => {
@@ -41,11 +41,15 @@ const FieldPopover = React.forwardRef<HTMLDivElement, FieldPopoverProps>(
 
     if (props.mode === 'suggestion') {
       return (
-        <SuggestionCard
+        <div
           ref={ref}
-          {...props.card}
-          className={cn('w-[360px]', props.card.className, className)}
-        />
+          className={cn(
+            'flex w-[360px] flex-col gap-3 rounded-xl ring-1 ring-inset ring-border bg-popover p-4 text-popover-foreground',
+            className,
+          )}
+        >
+          <SuggestionCard {...props.card} className={cn('w-[336px] max-w-full', props.card.className)} />
+        </div>
       );
     }
 
@@ -64,7 +68,7 @@ const FieldPopover = React.forwardRef<HTMLDivElement, FieldPopoverProps>(
         <div
           ref={ref}
           className={cn(
-            'flex w-[360px] flex-col gap-2 rounded-xl ring-1 ring-inset ring-border bg-popover p-3 text-popover-foreground',
+            'flex w-[360px] flex-col gap-3 rounded-xl ring-1 ring-inset ring-border bg-popover p-4 text-popover-foreground',
             className,
           )}
         >

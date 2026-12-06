@@ -1,9 +1,11 @@
 import { OllamaClientError } from '../shared/errors.ts';
 import type { OllamaChatMessage } from './correction.ts';
+import { getLanguageName } from '../shared/languages.ts';
+import type { LanguageCode } from '../shared/types.ts';
 
 /**
  * Translation prompt template and validation.
- * Translates between English and French only.
+ * Supports dynamic source/target languages (top 20 by global usage).
  */
 
 export const TRANSLATION_RESPONSE_SCHEMA = {
@@ -22,22 +24,24 @@ export interface TranslationResult {
 /**
  * Builds the message array for translation request.
  * @param text - Text to translate
- * @param sourceLanguage - Source language ('en' or 'fr')
- * @param targetLanguage - Target language ('en' or 'fr')
+ * @param sourceLanguage - Source language (LanguageCode or 'auto')
+ * @param targetLanguage - Target language (LanguageCode)
  * @returns OllamaChatMessage array for the chat completion
  */
 export function buildTranslationMessages(
   text: string,
-  sourceLanguage: 'en' | 'fr',
-  targetLanguage: 'en' | 'fr',
+  sourceLanguage: string,
+  targetLanguage: string,
 ): OllamaChatMessage[] {
-  const direction =
-    sourceLanguage === 'en' ? 'English to French' : 'French to English';
-  const targetLangName = targetLanguage === 'en' ? 'English' : 'French';
+  const sourceLangName = getLanguageName(sourceLanguage as 'auto' | LanguageCode);
+  const targetLangName = getLanguageName(targetLanguage as LanguageCode);
+  const direction = sourceLanguage === 'auto' 
+    ? `auto-detected (${sourceLangName})` 
+    : sourceLangName;
 
   const systemContent = [
-    `You are a professional translator specializing in ${direction} translation.`,
-    `Translate the following text from ${direction}.`,
+    `You are a professional translator.`,
+    `Translate the following text from ${direction} into ${targetLangName}.`,
     `Requirements:`,
     `- Preserve the original meaning, tone, and intent exactly.`,
     `- Maintain formatting (paragraphs, lists, punctuation).`,
@@ -69,8 +73,8 @@ function stripJsonFence(raw: string): string {
  */
 export function validateTranslationResponse(
   rawContent: string,
-  _sourceLang: 'en' | 'fr',
-  _targetLang: 'en' | 'fr',
+  _sourceLang: string,
+  _targetLang: string,
 ): TranslationResult {
   const candidate = stripJsonFence(rawContent);
   if (candidate.length === 0) {

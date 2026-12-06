@@ -1,4 +1,5 @@
 import { readFieldText } from './field-text.ts';
+export { isDomainExcluded } from '../shared/domains.ts';
 
 export type EditableFieldElement = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
 
@@ -315,6 +316,54 @@ export function isEligibleField(
   return isSupportedElement(element) && !isExcludedField(element, options);
 }
 
+/**
+ * Insertion targets are deliberately more permissive than suggestion targets.
+ * Webmail editors such as Outlook's `.ms-rtestate-write` are excluded from
+ * suggestions but must still receive AI insertion, and code/online editors are
+ * valid generic contenteditable targets.
+ */
+export function isInsertionEligibleField(
+  element: Element,
+  options?: FieldDetectorOptions,
+): element is EditableFieldElement {
+  if (!(element instanceof HTMLElement)) {
+    return false;
+  }
+  if (!isSupportedElement(element)) {
+    return false;
+  }
+  if (isDisabledOrReadOnly(element)) {
+    return false;
+  }
+  if (isSensitiveField(element)) {
+    return false;
+  }
+  if (isExplicitlyExcluded(element, options?.excludedSelectors)) {
+    return false;
+  }
+  return true;
+}
+
+export function resolveInsertionFieldFromTarget(
+  target: EventTarget | null,
+  options?: FieldDetectorOptions,
+): EditableFieldElement | null {
+  if (!(target instanceof Element)) {
+    return null;
+  }
+  if (isInsertionEligibleField(target, options)) {
+    return target;
+  }
+  let current: Element | null = target.parentElement;
+  while (current !== null) {
+    if (isContentEditableHost(current)) {
+      return isInsertionEligibleField(current, options) ? current : null;
+    }
+    current = current.parentElement;
+  }
+  return null;
+}
+
 export function extractFieldText(element: EditableFieldElement): string {
   return readFieldText(element);
 }
@@ -328,25 +377,6 @@ export function isTextEligible(text: string, minTextLength: number): boolean {
     return false;
   }
   return true;
-}
-
-export function isDomainExcluded(hostname: string, excludedDomains: readonly string[]): boolean {
-  const normalizedHost = hostname.trim().toLowerCase();
-  if (normalizedHost.length === 0) {
-    return false;
-  }
-
-  for (const rawPattern of excludedDomains) {
-    const pattern = rawPattern.trim().toLowerCase().replace(/^\*\./, '').replace(/^\./, '');
-    if (pattern.length === 0) {
-      continue;
-    }
-    if (normalizedHost === pattern || normalizedHost.endsWith(`.${pattern}`)) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 export function findEditableFields(

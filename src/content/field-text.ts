@@ -347,3 +347,94 @@ export function writeFieldText(element: EditableFieldElement, nextText: string):
   const replacement = nextText.slice(prefix, nextText.length - suffix);
   return replaceFieldRange(element, prefix, current.length - suffix, replacement, nextText);
 }
+
+/**
+ * Replace a word range in an editable element while preserving caret/selection.
+ * @param element - The editable element
+ * @param startOffset - Start of word range
+ * @param endOffset - End of word range
+ * @param replacement - Replacement text
+ * @param originalText - Original text (for validation)
+ * @returns True if replacement succeeded
+ */
+export function replaceWordAtCaret(
+  element: EditableFieldElement,
+  startOffset: number,
+  endOffset: number,
+  replacement: string,
+  originalText: string
+): boolean {
+  // Validate the original text matches
+  const current = readFieldText(element);
+  if (current.slice(startOffset, endOffset) !== originalText) {
+    return false; // Text has changed since the word was detected
+  }
+
+  // For input/textarea, use setRangeText which preserves native undo
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    element.focus();
+    const length = element.value.length;
+    const safeStart = Math.max(0, Math.min(startOffset, length));
+    const safeEnd = Math.max(safeStart, Math.min(endOffset, length));
+
+    element.setSelectionRange(safeStart, safeEnd);
+    const commandSucceeded =
+      replacement.length === 0 && safeStart !== safeEnd
+        ? tryExecCommand('delete')
+        : tryExecCommand('insertText', replacement);
+    if (commandSucceeded) {
+      return true;
+    }
+
+    element.setRangeText(replacement, safeStart, safeEnd, 'end');
+    dispatchInputEvent(element, replacement);
+    return true;
+  }
+
+  // For contenteditable, use Range/Selection API
+  const model = buildContentEditableModel(element);
+  const startPoint = domPointFromOffset(model, startOffset);
+  const endPoint = domPointFromOffset(model, endOffset);
+
+  element.focus();
+  const selection = typeof window !== 'undefined' ? window.getSelection() : null;
+  if (selection) {
+    const range = document.createRange();
+    range.setStart(startPoint.node, startPoint.offset);
+    range.setEnd(endPoint.node, endPoint.offset);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  const commandSucceeded =
+    replacement.length === 0 && startOffset !== endOffset
+      ? tryExecCommand('delete')
+      : tryExecCommand('insertText', replacement);
+  if (commandSucceeded) {
+    return true;
+  }
+
+  // Last-resort fallback
+  const fullNextText = current.slice(0, startOffset) + replacement + current.slice(endOffset);
+  element.textContent = fullNextText;
+  dispatchInputEvent(element, fullNextText);
+  return true;
+}
+
+/**
+ * Restore original word (for undo)
+ * @param element - The editable element
+ * @param startOffset - Start of word range
+ * @param endOffset - End of word range
+ * @param originalText - Original text to restore
+ * @returns True if restoration succeeded
+ */
+export function restoreWord(
+  element: EditableFieldElement,
+  startOffset: number,
+  endOffset: number,
+  originalText: string
+): boolean {
+  // For undo, we replace the current word with the original
+  return replaceWordAtCaret(element, startOffset, endOffset, originalText, readFieldText(element).slice(startOffset, endOffset));
+}

@@ -1,6 +1,7 @@
 import { OllamaClientError } from '../shared/errors.ts';
 import type { EmailTone, SupportedLanguage } from '../shared/types.ts';
 import type { OllamaChatMessage } from './correction.ts';
+import { getLanguageName, isValidLanguageCode } from '../shared/languages.ts';
 
 export type TransformAction = 'make_formal' | 'make_concise' | 'continue_writing' | 'expand';
 
@@ -133,14 +134,14 @@ function getActionInstructions(action: TransformAction): string {
 }
 
 function getLanguageInstruction(language: SupportedLanguage): string {
-  switch (language) {
-    case 'en':
-      return 'Target language: English. Keep the output in English.';
-    case 'fr':
-      return 'Target language: French. Keep the output in French.';
-    case 'auto':
-      return 'Supported languages: English and French. Detect and preserve the original language of the text.';
+  if (language === 'auto') {
+    return 'Supported languages: English, Spanish, Chinese, Hindi, French, Arabic, Bengali, Portuguese, Russian, Urdu, Indonesian, German, Japanese, Marathi, Telugu, Turkish, Tamil, Vietnamese, Korean, Italian. Detect and preserve the original language of the text.';
   }
+  if (isValidLanguageCode(language)) {
+    const langName = getLanguageName(language);
+    return `Target language: ${langName}. Keep the output in ${langName}.`;
+  }
+  return 'Target language: English. Keep the output in English.';
 }
 
 export function buildRewritingMessages(

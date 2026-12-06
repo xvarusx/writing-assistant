@@ -21,6 +21,10 @@ export interface ToolbarPopupProps extends React.HTMLAttributes<HTMLDivElement> 
   language?: string;
   sites?: string;
   features?: ToolbarFeatures;
+  /** Overrides the four switch labels when the screen is bound to real settings. */
+  featureLabels?: Partial<Record<keyof ToolbarFeatures, string>>;
+  /** Overrides the primary action label (defaults to the connection state). */
+  primaryLabel?: string;
   onFeatureChange?: (feature: keyof ToolbarFeatures, value: boolean) => void;
   onOpenLanguage?: () => void;
   onOpenSites?: () => void;
@@ -37,7 +41,7 @@ const defaultFeatures: ToolbarFeatures = {
   generation: true,
 };
 
-const featureLabels: Array<[keyof ToolbarFeatures, string]> = [
+const defaultFeatureLabels: Array<[keyof ToolbarFeatures, string]> = [
   ['spelling', 'Spelling'],
   ['tone', 'Tone improvements'],
   ['translation', 'Translation'],
@@ -58,6 +62,8 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
       language = 'Auto (EN/FR)',
       sites = '12 active',
       features = defaultFeatures,
+      featureLabels,
+      primaryLabel,
       onFeatureChange,
       onOpenLanguage,
       onOpenSites,
@@ -135,10 +141,10 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
       </p>
 
       <div className="mt-2.5 flex flex-col gap-3.5">
-        {featureLabels.map(([feature, label]) => (
+        {defaultFeatureLabels.map(([feature, label]) => (
           <SwitchRow
             key={feature}
-            label={label}
+            label={featureLabels?.[feature] ?? label}
             checked={features[feature]}
             onCheckedChange={(value) => {
               onFeatureChange?.(feature, value);
@@ -154,7 +160,7 @@ const ToolbarPopup = React.forwardRef<HTMLDivElement, ToolbarPopupProps>(
       <div className="mt-2.5 flex flex-col gap-2">
         <Button onClick={onPrimaryAction}>
           <Play aria-hidden="true" />
-          {status === 'connected' ? 'Test connection' : 'Start Ollama'}
+          {primaryLabel ?? (status === 'connected' ? 'Test connection' : 'Start Ollama')}
         </Button>
         <Button variant="outline" onClick={onOpenSettings}>
           <Settings aria-hidden="true" />

@@ -1,9 +1,12 @@
 import { OllamaClientError } from '../shared/errors.ts';
 import type { OllamaChatMessage } from './correction.ts';
+import { getLanguageName } from '../shared/languages.ts';
+import type { LanguageCode } from '../shared/types.ts';
 
 /**
  * Text improvement prompt template and validation.
  * Improves clarity, flow, and naturalness while preserving meaning.
+ * Supports dynamic languages (top 20 by global usage).
  */
 
 export const IMPROVEMENT_RESPONSE_SCHEMA = {
@@ -22,14 +25,14 @@ export interface ImprovementResult {
 /**
  * Builds the message array for text improvement request.
  * @param text - Text to improve
- * @param language - Language of the text ('en' or 'fr')
+ * @param language - Language of the text (LanguageCode)
  * @returns OllamaChatMessage array for the chat completion
  */
 export function buildImprovementMessages(
   text: string,
-  language: 'en' | 'fr',
+  language: string,
 ): OllamaChatMessage[] {
-  const langName = language === 'en' ? 'English' : 'French';
+  const langName = getLanguageName(language as 'auto' | LanguageCode);
 
   const systemContent = [
     `You are an expert editor specializing in ${langName} text improvement.`,
@@ -67,7 +70,7 @@ function stripJsonFence(raw: string): string {
  */
 export function validateImprovementResponse(
   rawContent: string,
-  _language: 'en' | 'fr',
+  _language: string,
 ): ImprovementResult {
   const candidate = stripJsonFence(rawContent);
   if (candidate.length === 0) {

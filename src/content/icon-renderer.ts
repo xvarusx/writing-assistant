@@ -1,17 +1,32 @@
 import type { EditableFieldElement } from './field-detector.ts';
+import { createShadowSurface, type ShadowSurface } from '../lib/shadow-root.ts';
+
+/** Canonical brand mark SVG (green square, paper, black pen). */
+const brandMark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <rect x="0" y="0" width="32" height="32" rx="6" fill="#0B6E5B"/>
+  <g transform="translate(6, 5) rotate(-3)">
+    <rect x="0" y="0" width="18" height="22" rx="1.5" fill="white"/>
+    <line x1="3" y1="6" x2="15" y2="6" stroke="#7FD4C1" stroke-width="1" stroke-linecap="round"/>
+    <line x1="3" y1="10.5" x2="13" y2="10.5" stroke="#7FD4C1" stroke-width="1" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(14, 3)">
+    <path d="M0 0 L16 24" stroke="black" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="16" cy="24" r="1.2" fill="black"/>
+    <path d="M10 8 L14 12 L18 8" stroke="black" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+</svg>`;
 
 /**
- * Renders the suggestion icon in a closed shadow root, positioned relative to
- * the text field's bounding rect. Handles collision detection with page-native
- * icons (password managers, clear buttons, search icons) and tracks field
- * position on scroll/resize via requestAnimationFrame.
+ * Renders the in-field assistant icon in a closed shadow root, positioned
+ * relative to the text field's bounding rect. Handles collision detection with
+ * page-native icons (password managers, clear buttons, search icons) and
+ * tracks field position on scroll/resize via requestAnimationFrame.
  */
 
 const ICON_SIZE = 20;
+const HIT_TARGET_SIZE = 24;
 const PADDING = 8;
 const Z_INDEX = 2147483647;
-
-
 
 /**
  * Common selectors for page-native icons that we should avoid overlapping.
@@ -56,9 +71,10 @@ function rectsOverlap(
   otherRect: DOMRect,
   iconSize: number,
   padding: number,
+  isRtl: boolean,
 ): boolean {
-  const iconRight = fieldRect.right - padding;
-  const iconLeft = iconRight - iconSize;
+  const iconLeft = isRtl ? fieldRect.left + padding : fieldRect.right - padding - iconSize;
+  const iconRight = iconLeft + iconSize;
   const iconTop = fieldRect.top + (fieldRect.height - iconSize) / 2;
   const iconBottom = iconTop + iconSize;
 
@@ -71,14 +87,16 @@ function rectsOverlap(
 }
 
 /**
- * Finds the leftmost overlapping element that would collide with the icon.
- * Returns the left edge of the overlapping element, or null if no collision.
+ * Finds the edge the icon should move to in order to avoid a page-native icon.
+ * Returns the suggested icon left edge, or null if there is no collision.
  */
 function findOverlappingElement(
   fieldRect: DOMRect,
   iconSize: number,
   padding: number,
+  isRtl: boolean,
 ): number | null {
+  let suggestedLeft: number | null = null;
   for (const selector of COLLISION_SELECTORS) {
     try {
       const elements = document.querySelectorAll(selector);
@@ -86,25 +104,33 @@ function findOverlappingElement(
         if (!(el instanceof HTMLElement)) continue;
         const rect = el.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) continue;
-        if (rectsOverlap(fieldRect, rect, iconSize, padding)) {
-          return rect.left;
+        if (rectsOverlap(fieldRect, rect, iconSize, padding, isRtl)) {
+          const candidate = isRtl ? rect.right + padding : rect.left - iconSize - padding;
+          suggestedLeft =
+            suggestedLeft === null
+              ? candidate
+              : isRtl
+                ? Math.max(suggestedLeft, candidate)
+                : Math.min(suggestedLeft, candidate);
         }
       }
     } catch {
       // Ignore invalid selectors
     }
   }
-  return null;
+  return suggestedLeft;
 }
 
 export class SuggestionIconRenderer {
   private readonly host: HTMLDivElement;
-  private readonly shadow: ShadowRoot;
+  private readonly surface: ShadowSurface;
   private readonly iconButton: HTMLButtonElement;
   private anchorField: EditableFieldElement | null = null;
   private animationFrameId: number | null = null;
   private lastRectKey = '';
-  private lastCollisionShift = 0;
+  private lastCollisionLeft: number | null = null;
+  private isRtl = false;
+  private pointerOver = false;
 
   constructor() {
     this.host = document.createElement('div');
@@ -118,10 +144,12 @@ export class SuggestionIconRenderer {
       z-index: ${String(Z_INDEX)};
     `;
 
-    this.shadow = this.host.attachShadow({ mode: 'closed' });
+    // Closed shadow root + the shared token stylesheet: the host page can no
+    // longer restyle the icon, and the icon inherits the Penpot theme.
+    this.surface = createShadowSurface({ host: this.host });
 
     this.iconButton = this.createIconButton();
-    this.shadow.append(this.iconButton);
+    this.surface.container.append(this.iconButton);
 
     document.body.appendChild(this.host);
   }
@@ -129,35 +157,40 @@ export class SuggestionIconRenderer {
   private createIconButton(): HTMLButtonElement {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.style.cssText = `
-      width: ${String(ICON_SIZE)}px;
-      height: ${String(ICON_SIZE)}px;
-      border: none;
-      border-radius: 4px;
-      background: var(--lwa-icon-bg, #1e293b);
-      color: var(--lwa-icon-color, #f8fafc);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-      transition: transform 0.1s ease, background 0.1s ease;
-      opacity: 0;
-      transform: scale(0.8);
-      pointer-events: auto;
-    `;
+    btn.className = [
+      'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm',
+      'bg-transparent transition-transform duration-100',
+      'hover:scale-105 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/35',
+      'active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed',
+    ].join(' ');
+    btn.style.width = `${String(HIT_TARGET_SIZE)}px`;
+    btn.style.height = `${String(HIT_TARGET_SIZE)}px`;
+    btn.style.opacity = '0';
+    btn.style.transform = 'scale(0.8)';
+    btn.style.pointerEvents = 'auto';
+    btn.style.backgroundColor = 'transparent';
 
-    // Inline SVG icon (sparkle/magic wand)
-    btn.innerHTML = `
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 2l2 4 4 2 2-4-4-2-4 2-2 4z"/>
-        <path d="M8 14l2 4 4-2 4 2-2-4 2-4-4-2z"/>
-        <path d="M16 18l2-4 4 2-2 4-4 2z"/>
-      </svg>
-    `;
+    // Inline SVG brand mark (green square, paper, black pen)
+    btn.innerHTML = brandMark
+      .replace('width="32"', `width="${String(ICON_SIZE)}"`)
+      .replace('height="32"', `height="${String(ICON_SIZE)}"`)
+      .replace('viewBox="0 0 32 32"', 'viewBox="0 0 32 32"');
 
     btn.title = 'Writing Assistant - Get suggestions';
-    btn.setAttribute('aria-label', 'Writing Assistant');
+    btn.setAttribute('aria-label', 'Open writing assistant');
+    btn.setAttribute('data-lwa-icon-button', 'true');
+
+    // Pointer state tracking on the button itself (the host is pointer-transparent)
+    btn.addEventListener('pointerenter', () => {
+      this.pointerOver = true;
+    });
+    btn.addEventListener('pointerleave', () => {
+      this.pointerOver = false;
+    });
+    // Prevent mousedown from moving focus out of the writing field
+    btn.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+    });
 
     return btn;
   }
@@ -171,6 +204,10 @@ export class SuggestionIconRenderer {
     if (this.anchorField === field) return;
 
     this.anchorField = field;
+    // A different field can share the same bounding rect; recompute direction
+    // and collision avoidance instead of reusing the previous field's cache.
+    this.lastRectKey = '';
+    this.lastCollisionLeft = null;
     this.iconButton.onclick = (e) => {
       e.stopPropagation();
       onClick();
@@ -183,6 +220,11 @@ export class SuggestionIconRenderer {
     this.startTracking();
   }
 
+  /** Focuses the inner button without scrolling the page. */
+  focus(): void {
+    this.iconButton.focus({ preventScroll: true });
+  }
+
   /** Hides the icon and stops position tracking. */
   hide(): void {
     this.stopTracking();
@@ -191,12 +233,36 @@ export class SuggestionIconRenderer {
     this.host.dataset.lwaIcon = 'hidden';
     this.anchorField = null;
     this.lastRectKey = '';
-    this.lastCollisionShift = 0;
+    this.lastCollisionLeft = null;
   }
 
   /** Whether the icon host currently owns focus (clicked or tabbed to). */
   isFocused(): boolean {
     return document.activeElement === this.host;
+  }
+
+  /** Whether the pointer is currently over the icon button. */
+  isPointerOver(): boolean {
+    return this.pointerOver;
+  }
+
+  /** Whether the given node is the icon host or inside its shadow tree. */
+  contains(node: Node | null): boolean {
+    if (!node) return false;
+    return this.host === node || this.host.contains(node);
+  }
+
+  /** Viewport-relative rect of the visible icon button, or null when hidden. */
+  getButtonRect(): DOMRect | null {
+    if (!this.anchorField || !this.anchorField.isConnected) {
+      return null;
+    }
+    return this.iconButton.getBoundingClientRect();
+  }
+
+  /** The field the icon is currently anchored to, if visible. */
+  getAnchorField(): EditableFieldElement | null {
+    return this.anchorField;
   }
 
   /** Updates the icon position based on the anchor field's current bounding rect. */
@@ -221,18 +287,25 @@ export class SuggestionIconRenderer {
       top = rect.top + (rect.height - ICON_SIZE) / 2;
     }
 
-    let left = rect.right - ICON_SIZE - PADDING - scrollbarWidth;
+    let left = this.isRtl
+      ? rect.left + PADDING + scrollbarWidth
+      : rect.right - ICON_SIZE - PADDING - scrollbarWidth;
 
     // Collision detection is the expensive part (DOM queries), so only re-run
     // it when the field's rect actually moved since the last frame.
     const rectKey = `${String(rect.top)}:${String(rect.left)}:${String(rect.width)}:${String(rect.height)}`;
     if (rectKey !== this.lastRectKey) {
       this.lastRectKey = rectKey;
-      const overlappingLeft = findOverlappingElement(rect, ICON_SIZE, PADDING);
-      this.lastCollisionShift = overlappingLeft !== null ? overlappingLeft - ICON_SIZE - PADDING : 0;
+      this.isRtl = window.getComputedStyle(this.anchorField).direction === 'rtl';
+      this.lastCollisionLeft = findOverlappingElement(rect, ICON_SIZE, PADDING, this.isRtl);
+      left = this.isRtl
+        ? rect.left + PADDING + scrollbarWidth
+        : rect.right - ICON_SIZE - PADDING - scrollbarWidth;
     }
-    if (this.lastCollisionShift !== 0) {
-      left = Math.min(left, this.lastCollisionShift);
+    if (this.lastCollisionLeft !== null) {
+      left = this.isRtl
+        ? Math.max(left, this.lastCollisionLeft)
+        : Math.min(left, this.lastCollisionLeft);
     }
 
     // Clamp to viewport
@@ -265,7 +338,7 @@ export class SuggestionIconRenderer {
   /** Destroys the icon renderer and cleans up DOM. */
   destroy(): void {
     this.stopTracking();
-    this.host.remove();
+    this.surface.destroy();
     this.iconButton.onclick = null;
   }
 }

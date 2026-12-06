@@ -5,6 +5,49 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Menu Animation Styles */
+.menu-positioned {
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.95);
+  transition: none;
+}
+
+.menu-animating-in {
+  visibility: visible;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity var(--menu-duration, 150ms) ease-out,
+              transform var(--menu-duration, 150ms) ease-out;
+  transform-origin: var(--menu-transform-origin, bottom);
+}
+
+.menu-visible {
+  visibility: visible;
+  opacity: 1;
+  transform: scale(1);
+}
+
+.menu-animating-out {
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 100ms ease-in, transform 100ms ease-in;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-reduced-motion.menu-positioned {
+    visibility: visible;
+    opacity: 1;
+    transform: scale(1);
+    transition: none;
+  }
+
+  .menu-reduced-motion.menu-animating-in,
+  .menu-reduced-motion.menu-animating-out {
+    transition: none;
+  }
+}
+
 @layer base {
   /*
    * `all: initial` neutralises inherited typography from the host page. Custom

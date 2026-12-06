@@ -5,6 +5,12 @@ import {
   type OllamaChatMessage,
 } from '../prompts/correction.ts';
 import {
+  buildAutoCorrectionMessages,
+  AUTO_CORRECTION_RESPONSE_SCHEMA,
+  validateAutoCorrectionResponse,
+  type WordToCorrect,
+} from '../prompts/auto-correction.ts';
+import {
   buildEmailDraftMessages,
   buildRewritingMessages,
   EMAIL_DRAFT_RESPONSE_SCHEMA,
@@ -23,6 +29,26 @@ import {
   IMPROVEMENT_RESPONSE_SCHEMA,
   validateImprovementResponse,
 } from '../prompts/improvement.ts';
+import {
+  buildSummarizeMessages,
+  SUMMARIZE_RESPONSE_SCHEMA,
+  validateSummarizeResponse,
+} from '../prompts/summarize.ts';
+import {
+  buildExplainMessages,
+  EXPLAIN_RESPONSE_SCHEMA,
+  validateExplainResponse,
+} from '../prompts/explain.ts';
+import {
+  buildRewriteMessages,
+  REWRITE_RESPONSE_SCHEMA,
+  validateRewriteResponse,
+} from '../prompts/rewrite.ts';
+import {
+  buildCustomPromptMessages,
+  CUSTOM_PROMPT_RESPONSE_SCHEMA,
+  validateCustomPromptResponse,
+} from '../prompts/custom-prompt.ts';
 import { DEFAULT_OLLAMA_CONFIG } from '../shared/default.ts';
 import { OllamaClientError, serializeError } from '../shared/errors.ts';
 import type { TransformationResult } from '../shared/messages.ts';
@@ -39,6 +65,7 @@ import type {
   ImproveResponse,
   TranslationInput,
   ImprovementInput,
+  RewriteOptionId,
 } from '../shared/types.ts';
 
 export interface GenerateEmailInput {
@@ -55,6 +82,36 @@ export interface TransformInput {
   text: string;
   action: TransformAction;
   language?: SupportedLanguage;
+  model?: string;
+  signal?: AbortSignal;
+}
+
+export interface SummarizeInput {
+  requestId: number;
+  text: string;
+  model?: string;
+  signal?: AbortSignal;
+}
+
+export interface ExplainInput {
+  requestId: number;
+  text: string;
+  model?: string;
+  signal?: AbortSignal;
+}
+
+export interface RewriteInput {
+  requestId: number;
+  text: string;
+  variant: RewriteOptionId;
+  model?: string;
+  signal?: AbortSignal;
+}
+
+export interface CustomPromptInput {
+  requestId: number;
+  instruction: string;
+  contextText?: string;
   model?: string;
   signal?: AbortSignal;
 }
@@ -304,6 +361,77 @@ export class OllamaClient {
     return result;
   }
 
+  async correctWord(input: {
+    word: WordToCorrect;
+    model?: string;
+    signal?: AbortSignal;
+  }): Promise<{
+    correctedText: string;
+    changed: boolean;
+    confidence: number;
+    model: string;
+    durationMs: number;
+  }> {
+    if (input.word.text.trim().length === 0) {
+      throw new OllamaClientError('INVALID_INPUT', 'Word to correct cannot be empty.');
+    }
+
+    const model = input.model?.trim() || this.config.model;
+    if (model.length === 0) {
+      throw new OllamaClientError('MODEL_NOT_FOUND', 'No Ollama model configured.');
+    }
+
+    const messages = buildAutoCorrectionMessages(input.word, input.word.language);
+
+    const payload = {
+      model,
+      stream: false,
+      think: !this.config.disableThinking ? true : false,
+      format: AUTO_CORRECTION_RESPONSE_SCHEMA,
+      keep_alive: this.config.keepAlive,
+      options: {
+        temperature: this.config.temperature,
+        num_ctx: this.config.numCtx,
+        num_predict: computeNumPredict(input.word.text.length * 2), // Small prediction for single word
+      },
+      messages,
+    };
+
+    const startedAt = Date.now();
+    const response = await this.requestJson<OllamaChatResponse>(
+      '/api/chat',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      input.signal,
+    );
+
+    if (typeof response.error === 'string' && response.error.length > 0) {
+      throw new OllamaClientError('HTTP_ERROR', response.error, { retryable: false });
+    }
+
+    const rawContent = response.message?.content;
+    if (typeof rawContent !== 'string') {
+      throw new OllamaClientError(
+        'INVALID_RESPONSE',
+        'Ollama /api/chat response did not include message.content.',
+        { retryable: true },
+      );
+    }
+
+    const validated = validateAutoCorrectionResponse(rawContent, input.word.text);
+    return {
+      correctedText: validated.correctedText,
+      changed: validated.changed,
+      confidence: validated.confidence,
+      model:
+        typeof response.model === 'string' && response.model.length > 0 ? response.model : model,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
   async transformText(input: TransformInput): Promise<TransformationResult> {
     if (input.text.trim().length === 0) {
       throw new OllamaClientError('INVALID_INPUT', 'Text to transform cannot be empty.');
@@ -489,6 +617,256 @@ export class OllamaClient {
       originalText: input.text,
       improvedText: validated.improvedText,
       language: input.language,
+      model:
+        typeof response.model === 'string' && response.model.length > 0 ? response.model : model,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  async summarizeText(input: SummarizeInput): Promise<ImproveResponse> {
+    if (input.text.trim().length === 0) {
+      throw new OllamaClientError('INVALID_INPUT', 'Text to summarize cannot be empty.');
+    }
+
+    const model = input.model?.trim() || this.config.model;
+    if (model.length === 0) {
+      throw new OllamaClientError('MODEL_NOT_FOUND', 'No Ollama model configured.');
+    }
+
+    const messages = buildSummarizeMessages(input.text);
+
+    const payload = {
+      model,
+      stream: false,
+      think: !this.config.disableThinking ? true : false,
+      format: SUMMARIZE_RESPONSE_SCHEMA,
+      keep_alive: this.config.keepAlive,
+      options: {
+        temperature: this.config.temperature,
+        num_ctx: this.config.numCtx,
+        num_predict: computeNumPredict(input.text.length),
+      },
+      messages,
+    };
+
+    const startedAt = Date.now();
+    const response = await this.requestJson<OllamaChatResponse>(
+      '/api/chat',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      input.signal,
+    );
+
+    if (typeof response.error === 'string' && response.error.length > 0) {
+      throw new OllamaClientError('HTTP_ERROR', response.error, { retryable: false });
+    }
+
+    const rawContent = response.message?.content;
+    if (typeof rawContent !== 'string') {
+      throw new OllamaClientError(
+        'INVALID_RESPONSE',
+        'Ollama /api/chat response did not include message.content.',
+        { retryable: true },
+      );
+    }
+
+    const validated = validateSummarizeResponse(rawContent);
+    return {
+      requestId: input.requestId,
+      originalText: input.text,
+      improvedText: validated.summary,
+      language: 'en', // Summarize output language matches source
+      model:
+        typeof response.model === 'string' && response.model.length > 0 ? response.model : model,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  async explainText(input: ExplainInput): Promise<ImproveResponse> {
+    if (input.text.trim().length === 0) {
+      throw new OllamaClientError('INVALID_INPUT', 'Text to explain cannot be empty.');
+    }
+
+    const model = input.model?.trim() || this.config.model;
+    if (model.length === 0) {
+      throw new OllamaClientError('MODEL_NOT_FOUND', 'No Ollama model configured.');
+    }
+
+    const messages = buildExplainMessages(input.text);
+
+    const payload = {
+      model,
+      stream: false,
+      think: !this.config.disableThinking ? true : false,
+      format: EXPLAIN_RESPONSE_SCHEMA,
+      keep_alive: this.config.keepAlive,
+      options: {
+        temperature: this.config.temperature,
+        num_ctx: this.config.numCtx,
+        num_predict: computeNumPredict(input.text.length),
+      },
+      messages,
+    };
+
+    const startedAt = Date.now();
+    const response = await this.requestJson<OllamaChatResponse>(
+      '/api/chat',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      input.signal,
+    );
+
+    if (typeof response.error === 'string' && response.error.length > 0) {
+      throw new OllamaClientError('HTTP_ERROR', response.error, { retryable: false });
+    }
+
+    const rawContent = response.message?.content;
+    if (typeof rawContent !== 'string') {
+      throw new OllamaClientError(
+        'INVALID_RESPONSE',
+        'Ollama /api/chat response did not include message.content.',
+        { retryable: true },
+      );
+    }
+
+    const validated = validateExplainResponse(rawContent);
+    return {
+      requestId: input.requestId,
+      originalText: input.text,
+      improvedText: validated.explanation,
+      language: 'en', // Explain output language matches source
+      model:
+        typeof response.model === 'string' && response.model.length > 0 ? response.model : model,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  async rewriteText(input: RewriteInput): Promise<ImproveResponse> {
+    if (input.text.trim().length === 0) {
+      throw new OllamaClientError('INVALID_INPUT', 'Text to rewrite cannot be empty.');
+    }
+
+    const model = input.model?.trim() || this.config.model;
+    if (model.length === 0) {
+      throw new OllamaClientError('MODEL_NOT_FOUND', 'No Ollama model configured.');
+    }
+
+    const messages = buildRewriteMessages(input.text, input.variant);
+
+    const payload = {
+      model,
+      stream: false,
+      think: !this.config.disableThinking ? true : false,
+      format: REWRITE_RESPONSE_SCHEMA,
+      keep_alive: this.config.keepAlive,
+      options: {
+        temperature: this.config.temperature,
+        num_ctx: this.config.numCtx,
+        num_predict: computeNumPredict(input.text.length),
+      },
+      messages,
+    };
+
+    const startedAt = Date.now();
+    const response = await this.requestJson<OllamaChatResponse>(
+      '/api/chat',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      input.signal,
+    );
+
+    if (typeof response.error === 'string' && response.error.length > 0) {
+      throw new OllamaClientError('HTTP_ERROR', response.error, { retryable: false });
+    }
+
+    const rawContent = response.message?.content;
+    if (typeof rawContent !== 'string') {
+      throw new OllamaClientError(
+        'INVALID_RESPONSE',
+        'Ollama /api/chat response did not include message.content.',
+        { retryable: true },
+      );
+    }
+
+    const validated = validateRewriteResponse(rawContent);
+    return {
+      requestId: input.requestId,
+      originalText: input.text,
+      improvedText: validated.rewrittenText,
+      language: 'en', // Rewrite output language matches source
+      model:
+        typeof response.model === 'string' && response.model.length > 0 ? response.model : model,
+      durationMs: Date.now() - startedAt,
+    };
+  }
+
+  async customPrompt(input: CustomPromptInput): Promise<ImproveResponse> {
+    if (input.instruction.trim().length === 0) {
+      throw new OllamaClientError('INVALID_INPUT', 'Custom prompt instruction cannot be empty.');
+    }
+
+    const model = input.model?.trim() || this.config.model;
+    if (model.length === 0) {
+      throw new OllamaClientError('MODEL_NOT_FOUND', 'No Ollama model configured.');
+    }
+
+    const messages = buildCustomPromptMessages(input.instruction, input.contextText);
+
+    const payload = {
+      model,
+      stream: false,
+      think: !this.config.disableThinking ? true : false,
+      format: CUSTOM_PROMPT_RESPONSE_SCHEMA,
+      keep_alive: this.config.keepAlive,
+      options: {
+        temperature: this.config.temperature,
+        num_ctx: this.config.numCtx,
+        num_predict: computeNumPredict(
+          (input.instruction.length + (input.contextText?.length ?? 0)) * 1.5,
+        ),
+      },
+      messages,
+    };
+
+    const startedAt = Date.now();
+    const response = await this.requestJson<OllamaChatResponse>(
+      '/api/chat',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      input.signal,
+    );
+
+    if (typeof response.error === 'string' && response.error.length > 0) {
+      throw new OllamaClientError('HTTP_ERROR', response.error, { retryable: false });
+    }
+
+    const rawContent = response.message?.content;
+    if (typeof rawContent !== 'string') {
+      throw new OllamaClientError(
+        'INVALID_RESPONSE',
+        'Ollama /api/chat response did not include message.content.',
+        { retryable: true },
+      );
+    }
+
+    const validated = validateCustomPromptResponse(rawContent);
+    return {
+      requestId: input.requestId,
+      originalText: input.contextText ?? '',
+      improvedText: validated.response,
+      language: 'en',
       model:
         typeof response.model === 'string' && response.model.length > 0 ? response.model : model,
       durationMs: Date.now() - startedAt,

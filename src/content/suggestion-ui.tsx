@@ -1,12 +1,52 @@
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
+import { computePosition, flip, offset, shift, size } from '@floating-ui/dom';
+import { createShadowSurface, type ShadowSurface } from '../lib/shadow-root.ts';
+import {
+  SuggestionView,
+  type ErrorLanguage,
+  type ErrorRetryState,
+  type ImprovementState,
+  type PendingTransformation,
+  type SuggestionKind,
+  type TranslationState,
+} from './ui/suggestion-view.tsx';
+import {
+  QuickActionsMenu,
+  type QuickActionId,
+  type QuickActionItemState,
+} from './ui/quick-actions-menu.tsx';
+import { CustomPromptInput } from './ui/custom-prompt-input.tsx';
+import { ResultPopover, type ResultActionType } from './ui/result-popover.tsx';
 import type { EditableFieldElement } from './field-detector.ts';
 import type { PendingSuggestion } from './correction-engine.ts';
-import type { SerializedError } from '../shared/types.ts';
+import type {
+  ActionContext,
+  ResultError,
+  RewriteOptionId,
+  SavedPromptTemplate,
+  SerializedError,
+  LanguageCode,
+} from '../shared/types.ts';
 import type { TransformAction } from '../prompts/rewriting.ts';
+import {
+  computePanelPlacement,
+  PANEL_GAP,
+  VIEWPORT_PADDING,
+  type PanelPlacementInput,
+  type PlacementSide,
+} from './panel-placement.ts';
+import { readFieldText } from './field-text.ts';
+import { captureSelection } from './cursor-manager.ts';
+import { nextRequestId } from '../shared/request-id.ts';
 
-export interface PendingTransformation {
-  originalText: string;
-  transformedText: string;
-  action: TransformAction;
+export type { PendingTransformation } from './ui/suggestion-view.tsx';
+
+/** A single action the content script should run against the background worker. */
+export interface ActionRunRequest {
+  action: ResultActionType;
+  requestId: number;
+  context: ActionContext;
 }
 
 export interface SuggestionUIOptions {
@@ -21,22 +61,57 @@ export interface SuggestionUIOptions {
     originalText: string,
     transformedText: string,
   ) => void;
-  // New callbacks for translation/improvement suggestions
-  onReplaceTranslation?: (element: EditableFieldElement, text: string) => void;
+  // Legacy translation/improvement suggestion callbacks (kept for the
+  // correction-engine surfaces; the icon flow now uses quick actions).
+  onReplaceTranslation?: (
+    element: EditableFieldElement,
+    text: string,
+    originalText: string,
+  ) => boolean;
   onCopyTranslation?: (text: string) => void;
   onRegenerateTranslation?: (element: EditableFieldElement) => void;
-  onReplaceImprovement?: (element: EditableFieldElement, text: string) => void;
+  onReplaceImprovement?: (
+    element: EditableFieldElement,
+    text: string,
+    originalText: string,
+  ) => boolean;
   onCopyImprovement?: (text: string) => void;
   onRegenerateImprovement?: (element: EditableFieldElement) => void;
-  onRetrySuggestions?: (element: EditableFieldElement) => void;
+  onRetrySuggestions?: (element: EditableFieldElement, language?: ErrorLanguage) => void;
   onDismiss?: (element: EditableFieldElement) => void;
+  onFixSpelling?: (element: EditableFieldElement) => void;
+  onDraftEmail?: (element: EditableFieldElement) => void;
+  /** Viewport-relative rect of the assistant icon, used to anchor surfaces. */
+  getIconRect?: () => DOMRect | null;
+
+  // Quick Actions Menu callbacks
+  onRunAction?: (element: EditableFieldElement, request: ActionRunRequest) => void;
+  onCancelAction?: (requestId: number) => void;
+  onReplaceResult?: (
+    element: EditableFieldElement,
+    text: string,
+    expectedOriginalText: string,
+  ) => boolean;
+  onCopyResult?: (text: string) => void;
+  onSavePromptTemplate?: (name: string, instruction: string) => void;
+  onDeletePromptTemplate?: (id: string) => void;
+  onRewriteOptionChange?: (option: RewriteOptionId) => void;
+  /** Resolves the default Translate target from the user's settings. */
+  resolveTargetLanguage?: (sourceText: string) => LanguageCode;
 }
 
+const MAX_ACTION_TEXT_LENGTH = 5000;
+
+/**
+ * Owns the in-page surfaces: the correction suggestion card, the quick-actions
+ * menu, the custom-prompt dialog and the shared result popover.
+ */
 export class SuggestionUI {
   private readonly options: SuggestionUIOptions;
   private host: HTMLElement | null = null;
-  private shadow: ShadowRoot | null = null;
+  private surface: ShadowSurface | null = null;
   private container: HTMLElement | null = null;
+  private reactRoot: Root | null = null;
 
   private activeElement: EditableFieldElement | null = null;
   private currentSuggestion: PendingSuggestion | null = null;
@@ -44,64 +119,128 @@ export class SuggestionUI {
   private currentStatus: 'idle' | 'loading' | 'error' = 'idle';
   private loadingLabel = 'Checking...';
   private currentError: SerializedError | null = null;
+  private errorRetryState: ErrorRetryState = 'idle';
+  private errorLanguage: ErrorLanguage | null = null;
   private undoVisible = false;
   private isPopoverOpen = false;
   private isMenuOpen = false;
+  private moreActionsOpen = false;
   private listenersAttached = false;
 
-  // New state for translation/improvement suggestions
-  private currentTranslation: {
-    originalText: string;
-    translatedText: string;
-    sourceLanguage: 'en' | 'fr';
-    targetLanguage: 'en' | 'fr';
-    status: 'loading' | 'complete' | 'error';
-  } | null = null;
+  private currentTranslation: TranslationState | null = null;
+  private currentImprovement: ImprovementState | null = null;
 
-  private currentImprovement: {
-    originalText: string;
-    improvedText: string;
-    language: 'en' | 'fr';
-    status: 'loading' | 'complete' | 'error';
-  } | null = null;
-
-  /** Plain informational message shown inside the popover (empty field, text too long). */
+  /** Plain informational message shown inside the legacy popover. */
   private notice: string | null = null;
-  private moreActionsOpen = false;
 
   private panelFocused = false;
+
+  // Placement state
+  private stickySide: PlacementSide | null = null;
+  private errorSide: PlacementSide | null = null;
+  private errorPositionRun = 0;
+  private positionedElement: EditableFieldElement | null = null;
+  private panelWrapper: HTMLElement | null = null;
+  private fieldResizeObserver: ResizeObserver | null = null;
+  private wrapperResizeObserver: ResizeObserver | null = null;
+  private frameId: number | null = null;
+  private visualViewport: VisualViewport | null = null;
+  private isDestroyed = false;
+
+  // Quick Actions Menu state
+  private menuState: {
+    isOpen: boolean;
+    itemStates: QuickActionItemState[];
+    anchorRect: DOMRect | null;
+  } = {
+    isOpen: false,
+    itemStates: [],
+    anchorRect: null,
+  };
+
+  private rewriteSubmenuState: {
+    lastUsedOption: RewriteOptionId;
+  } = {
+    lastUsedOption: 'improve_clarity',
+  };
+
+  private customPromptState: {
+    isOpen: boolean;
+    instructionText: string;
+  } = {
+    isOpen: false,
+    instructionText: '',
+  };
+
+  private promptTemplates: SavedPromptTemplate[] = [];
+
+  private resultPopoverState: {
+    isOpen: boolean;
+    actionType: ResultActionType;
+    actionContext: ActionContext;
+    streaming: boolean;
+    partialResult: string;
+    completeResult: string | null;
+    error: ResultError | null;
+    interrupted: boolean;
+  } = {
+    isOpen: false,
+    actionType: 'summarize',
+    actionContext: {
+      sourceText: '',
+      sourceField: null,
+      fieldIsEditable: false,
+      hasSelection: false,
+      truncated: false,
+    },
+    streaming: false,
+    partialResult: '',
+    completeResult: null,
+    error: null,
+    interrupted: false,
+  };
+
+  private activeRequestId: number | null = null;
+
+  /** Icon rect captured when the result popover opens (menu state is cleared). */
+  private resultAnchorRect: DOMRect | null = null;
 
   constructor(options: SuggestionUIOptions) {
     this.options = options;
   }
 
+  // ===== Legacy correction surfaces =====
+
   showLoading(element: EditableFieldElement, label = 'Checking...'): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'loading';
     this.loadingLabel = label;
     this.currentError = null;
     this.currentSuggestion = null;
     this.currentTransformation = null;
     this.undoVisible = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
   showError(element: EditableFieldElement, error?: SerializedError): void {
-    this.activeElement = element;
+    const sameField = this.activeElement === element;
+    const wasRetrying = sameField && this.errorRetryState === 'loading';
+    this.resetNewSurfaces();
     this.currentStatus = 'error';
     this.currentError = error ?? null;
     this.currentSuggestion = null;
     this.currentTransformation = null;
     this.undoVisible = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.errorRetryState = wasRetrying && error?.code === 'INVALID_INPUT' ? 'failed' : 'idle';
+    if (!sameField) {
+      this.errorLanguage = null;
+    }
+    this.isPopoverOpen = true;
+    this.present(element);
   }
 
   showSuggestion(element: EditableFieldElement, suggestion: PendingSuggestion): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'idle';
     this.currentError = null;
     this.currentSuggestion = suggestion;
@@ -109,9 +248,7 @@ export class SuggestionUI {
     this.undoVisible = false;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
   showTransformation(
@@ -120,7 +257,7 @@ export class SuggestionUI {
     transformedText: string,
     action: TransformAction,
   ): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'idle';
     this.currentError = null;
     this.currentSuggestion = null;
@@ -128,18 +265,11 @@ export class SuggestionUI {
     this.undoVisible = false;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
-  /**
-   * Hide only the loading pill. Used when a request finishes without producing
-   * a suggestion (no changes, cancelled, or automatic mode) so the spinner does
-   * not stay on screen forever.
-   */
   hideLoading(element?: EditableFieldElement): void {
-    if (element && this.activeElement !== element) {
+    if (element && element !== this.activeElement) {
       return;
     }
     if (this.currentStatus !== 'loading') {
@@ -150,14 +280,11 @@ export class SuggestionUI {
     this.currentSuggestion = null;
     this.currentTransformation = null;
     this.isPopoverOpen = false;
-    if (this.container) {
-      this.container.style.display = 'none';
-    }
+    this.hideContainerIfIdle();
   }
 
-  /** Show a persistent Undo affordance after a correction has been applied. */
   showUndo(element: EditableFieldElement): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'idle';
     this.currentError = null;
     this.currentSuggestion = null;
@@ -165,37 +292,31 @@ export class SuggestionUI {
     this.undoVisible = true;
     this.isPopoverOpen = false;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
-  /** Open the rewrite menu for the active field without running a correction first. */
+  /** Open the quick-actions menu (Alt+Shift+W shortcut). */
   showAssistant(element: EditableFieldElement): void {
-    this.activeElement = element;
-    this.currentStatus = 'idle';
-    this.currentError = null;
-    this.currentSuggestion = null;
-    this.currentTransformation = null;
-    this.isPopoverOpen = false;
-    this.isMenuOpen = true;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.showMenu(element);
   }
 
-  /** Show loading state for both translation and improvement suggestions. */
   showSuggestionsLoading(
     element: EditableFieldElement,
     types: { translation: boolean; improvement: boolean },
   ): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'loading';
     this.currentError = null;
     this.currentSuggestion = null;
     this.currentTransformation = null;
     this.currentTranslation = types.translation
-      ? { originalText: '', translatedText: '', sourceLanguage: 'en', targetLanguage: 'fr', status: 'loading' }
+      ? {
+          originalText: '',
+          translatedText: '',
+          sourceLanguage: 'en',
+          targetLanguage: 'fr',
+          status: 'loading',
+        }
       : null;
     this.currentImprovement = types.improvement
       ? { originalText: '', improvedText: '', language: 'en', status: 'loading' }
@@ -205,32 +326,17 @@ export class SuggestionUI {
     this.undoVisible = false;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
-  /** Show empty state (no text in field). */
+  /** Empty fields now open the menu with only Custom Prompt enabled. */
   showEmpty(element: EditableFieldElement): void {
-    this.activeElement = element;
-    this.currentStatus = 'idle';
-    this.currentError = null;
-    this.currentSuggestion = null;
-    this.currentTransformation = null;
-    this.currentTranslation = null;
-    this.currentImprovement = null;
-    this.notice = 'Type something first, then click the icon again.';
-    this.undoVisible = false;
-    this.isPopoverOpen = true;
-    this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.showMenu(element);
   }
 
   /** Show length limit state (text too long). */
   showLengthLimit(element: EditableFieldElement): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'idle';
     this.currentError = null;
     this.currentSuggestion = null;
@@ -241,12 +347,9 @@ export class SuggestionUI {
     this.undoVisible = false;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
-  /** Show both translation and improvement suggestions. */
   showSuggestions(
     element: EditableFieldElement,
     suggestions: {
@@ -263,59 +366,23 @@ export class SuggestionUI {
       };
     },
   ): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'idle';
     this.currentError = null;
     this.currentSuggestion = null;
     this.currentTransformation = null;
-    this.currentTranslation = {
-      originalText: suggestions.translation.originalText,
-      translatedText: suggestions.translation.translatedText,
-      sourceLanguage: suggestions.translation.sourceLanguage,
-      targetLanguage: suggestions.translation.targetLanguage,
-      status: 'complete',
-    };
-    this.currentImprovement = {
-      originalText: suggestions.improvement.originalText,
-      improvedText: suggestions.improvement.improvedText,
-      language: suggestions.improvement.language,
-      status: 'complete',
-    };
+    this.currentTranslation = { ...suggestions.translation, status: 'complete' };
+    this.currentImprovement = { ...suggestions.improvement, status: 'complete' };
     this.notice = null;
     this.moreActionsOpen = false;
     this.undoVisible = false;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
-  /** Check if the panel or icon is currently focused. */
-  isPanelFocused(): boolean {
-    return this.panelFocused;
-  }
-
-  /** Whether the suggestion panel is currently open. */
-  isOpen(): boolean {
-    return this.isPopoverOpen;
-  }
-
-  /**
-   * Dismisses the panel without touching the field, keeping the suggestion icon
-   * available so the user can reopen it.
-   */
-  dismiss(): void {
-    const element = this.activeElement;
-    this.clear();
-    if (element && this.options.onDismiss) {
-      this.options.onDismiss(element);
-    }
-  }
-
-  /** Show a loading state for the translation suggestion only. */
   showTranslationLoading(element: EditableFieldElement): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'idle';
     this.currentError = null;
     this.currentSuggestion = null;
@@ -331,36 +398,24 @@ export class SuggestionUI {
     this.undoVisible = false;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
-  /** Replace the translation suggestion with a completed result. */
   showTranslation(
     element: EditableFieldElement,
-    translation: {
-      originalText: string;
-      translatedText: string;
-      sourceLanguage: 'en' | 'fr';
-      targetLanguage: 'en' | 'fr';
-    },
+    translation: Omit<TranslationState, 'status'>,
   ): void {
-    this.activeElement = element;
+    this.currentTranslation = { ...translation, status: 'complete' };
     this.currentStatus = 'idle';
     this.currentError = null;
-    this.currentTranslation = { ...translation, status: 'complete' };
     this.notice = null;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
-  /** Show a loading state for the improvement suggestion only. */
   showImprovementLoading(element: EditableFieldElement): void {
-    this.activeElement = element;
+    this.resetNewSurfaces();
     this.currentStatus = 'idle';
     this.currentError = null;
     this.currentSuggestion = null;
@@ -375,835 +430,1122 @@ export class SuggestionUI {
     this.undoVisible = false;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
   }
 
-  /** Replace the improvement suggestion with a completed result. */
   showImprovement(
     element: EditableFieldElement,
-    improvement: {
-      originalText: string;
-      improvedText: string;
-      language: 'en' | 'fr';
-    },
+    improvement: Omit<ImprovementState, 'status'>,
   ): void {
-    this.activeElement = element;
+    this.currentImprovement = { ...improvement, status: 'complete' };
     this.currentStatus = 'idle';
     this.currentError = null;
-    this.currentImprovement = { ...improvement, status: 'complete' };
     this.notice = null;
     this.isPopoverOpen = true;
     this.isMenuOpen = false;
-    this.ensureMounted();
-    this.updatePosition();
-    this.render();
+    this.present(element);
+  }
+
+  isPanelFocused(): boolean {
+    return this.panelFocused;
+  }
+
+  isOpen(): boolean {
+    return (
+      this.isPopoverOpen ||
+      this.menuState.isOpen ||
+      this.customPromptState.isOpen ||
+      this.resultPopoverState.isOpen
+    );
+  }
+
+  /** Whether the visible surface is the legacy error card. */
+  isErrorOpen(): boolean {
+    return this.currentStatus === 'error' && this.activeElement !== null;
+  }
+
+  /** Whether the given node lives inside the assistant panel's shadow tree. */
+  contains(node: Node | null): boolean {
+    if (!node) {
+      return false;
+    }
+    if (this.container?.contains(node)) {
+      return true;
+    }
+    const root = this.container?.getRootNode();
+    return root instanceof ShadowRoot && root.host === node;
+  }
+
+  dismiss(): void {
+    const element = this.activeElement;
+    this.clear();
+    if (element) {
+      this.options.onDismiss?.(element);
+    }
   }
 
   clear(element?: EditableFieldElement): void {
-    if (element && this.activeElement !== element) {
+    if (element && element !== this.activeElement) {
       return;
     }
+    this.resetLegacyState();
+    this.resetNewSurfaces();
+    this.cancelActiveRequest();
     this.activeElement = null;
-    this.currentSuggestion = null;
-    this.currentTransformation = null;
+    this.errorPositionRun += 1;
+    this.cleanupObservers();
+    this.stickySide = null;
+    this.errorSide = null;
+    this.positionedElement = null;
+    this.hideContainerIfIdle();
+  }
+
+  destroy(): void {
+    this.isDestroyed = true;
+    this.errorPositionRun += 1;
+    if (this.listenersAttached) {
+      window.removeEventListener('scroll', this.handleWindowScrollOrResize, true);
+      window.removeEventListener('resize', this.handleWindowScrollOrResize);
+      if (this.visualViewport) {
+        this.visualViewport.removeEventListener('resize', this.handleVisualViewportResize);
+      }
+      document.removeEventListener('keydown', this.handleKeyDown, true);
+      document.removeEventListener('mousedown', this.handleOutsideClick, true);
+      document.removeEventListener('focusout', this.handleFocusOut, true);
+      this.listenersAttached = false;
+    }
+    this.cleanupObservers();
+    if (this.frameId !== null) {
+      cancelAnimationFrame(this.frameId);
+      this.frameId = null;
+    }
+    this.reactRoot?.unmount();
+    this.reactRoot = null;
+    this.surface?.destroy();
+    this.surface = null;
+    this.host = null;
+    this.container = null;
+    this.panelWrapper = null;
+  }
+
+  // ===== Quick Actions Menu =====
+
+  showMenu(element: EditableFieldElement): void {
+    // Rapid double-clicks must not stack menus.
+    if (this.menuState.isOpen) {
+      return;
+    }
+    this.resetLegacyState();
+    this.hideCustomPrompt();
+    this.hideResultPopover();
+    this.activeElement = element;
+    const context = this.resolveActionContext();
+    this.menuState = {
+      isOpen: true,
+      itemStates: this.computeMenuItemStates(context),
+      anchorRect: this.options.getIconRect?.() ?? null,
+    };
+    this.present(element);
+  }
+
+  hideMenu(): void {
+    this.menuState = { isOpen: false, itemStates: [], anchorRect: null };
+    this.hideContainerIfIdle();
+    this.render();
+  }
+
+  hideRewriteSubmenu(): void {
+    // The sub-menu is owned by QuickActionsMenu; kept for API completeness.
+  }
+
+  showCustomPrompt(): void {
+    this.hideMenu();
+    this.hideResultPopover();
+    this.resetLegacyState();
+    this.customPromptState = { isOpen: true, instructionText: '' };
+    if (this.activeElement) {
+      this.present(this.activeElement);
+    }
+  }
+
+  hideCustomPrompt(): void {
+    if (!this.customPromptState.isOpen) {
+      return;
+    }
+    this.customPromptState = { isOpen: false, instructionText: '' };
+    this.hideContainerIfIdle();
+    this.render();
+  }
+
+  setTemplates(templates: SavedPromptTemplate[]): void {
+    this.promptTemplates = templates;
+    if (this.customPromptState.isOpen) {
+      this.render();
+    }
+  }
+
+  setLastRewriteOption(option: RewriteOptionId): void {
+    this.rewriteSubmenuState.lastUsedOption = option;
+    if (this.menuState.isOpen) {
+      this.render();
+    }
+  }
+
+  private handleMenuItemSelect(id: QuickActionId): void {
+    switch (id) {
+      case 'summarize':
+        this.startAction('summarize');
+        return;
+      case 'explain':
+        this.startAction('explain');
+        return;
+      case 'translate':
+        this.startAction('translate');
+        return;
+      case 'rewrite':
+        // The Rewrite row opens the sub-menu; the parent handles that itself.
+        return;
+      case 'custom_prompt':
+        this.showCustomPrompt();
+        return;
+    }
+  }
+
+  private handleRewriteVariant(variant: RewriteOptionId): void {
+    this.rewriteSubmenuState.lastUsedOption = variant;
+    this.options.onRewriteOptionChange?.(variant);
+    this.startAction('rewrite', { variant });
+  }
+
+  private handleCustomPromptRun(instruction: string): void {
+    this.startAction('custom_prompt', { instruction });
+  }
+
+  private handleCustomPromptSave(name: string, instruction: string): void {
+    this.options.onSavePromptTemplate?.(name, instruction);
+  }
+
+  private handleCustomPromptDelete(id: string): void {
+    this.options.onDeletePromptTemplate?.(id);
+  }
+
+  /** Start an action, show the result popover and ask the host to run it. */
+  private startAction(
+    action: ResultActionType,
+    extra: { instruction?: string; variant?: RewriteOptionId } = {},
+  ): void {
+    const element = this.activeElement;
+    if (!element) {
+      return;
+    }
+
+    const context = this.resolveActionContext();
+    if (action !== 'custom_prompt' && context.sourceText.trim().length === 0) {
+      return;
+    }
+    if (action === 'translate') {
+      context.selectedLanguage =
+        this.options.resolveTargetLanguage?.(context.sourceText) ?? 'en';
+    }
+    if (action === 'rewrite') {
+      context.rewriteVariant = extra.variant ?? this.rewriteSubmenuState.lastUsedOption;
+    }
+    if (action === 'custom_prompt') {
+      context.customInstruction = extra.instruction ?? '';
+    }
+
+    this.cancelActiveRequest();
+    const requestId = nextRequestId();
+    this.activeRequestId = requestId;
+
+    const anchorRect = this.menuState.anchorRect ?? this.options.getIconRect?.() ?? null;
+    this.resultAnchorRect = anchorRect;
+
+    this.hideMenu();
+    this.hideCustomPrompt();
+    this.resetLegacyState();
+    this.resultPopoverState = {
+      isOpen: true,
+      actionType: action,
+      actionContext: context,
+      streaming: true,
+      partialResult: '',
+      completeResult: null,
+      error: null,
+      interrupted: false,
+    };
+    this.present(element);
+    this.options.onRunAction?.(element, { action, requestId, context });
+  }
+
+  // ===== Result popover =====
+
+  appendResultChunk(requestId: number, chunk: string): void {
+    if (requestId !== this.activeRequestId) {
+      return;
+    }
+    this.resultPopoverState.partialResult += chunk;
+    this.render();
+  }
+
+  completeResult(requestId: number, text: string): void {
+    if (requestId !== this.activeRequestId) {
+      return;
+    }
+    this.resultPopoverState.streaming = false;
+    this.resultPopoverState.partialResult = '';
+    this.resultPopoverState.completeResult = text;
+    this.activeRequestId = null;
+    this.render();
+  }
+
+  failResult(requestId: number, error: ResultError): void {
+    if (requestId !== this.activeRequestId) {
+      return;
+    }
+    this.resultPopoverState.streaming = false;
+    this.resultPopoverState.error = error;
+    this.activeRequestId = null;
+    this.render();
+  }
+
+  private handleStopStreaming(): void {
+    this.cancelActiveRequest();
+    this.resultPopoverState.streaming = false;
+    this.resultPopoverState.interrupted = true;
+    this.render();
+  }
+
+  private handleCopyResult(): void {
+    const text = this.resultPopoverState.streaming
+      ? this.resultPopoverState.partialResult
+      : (this.resultPopoverState.completeResult ?? this.resultPopoverState.partialResult);
+    if (text.length === 0) {
+      return;
+    }
+    if (this.options.onCopyResult) {
+      this.options.onCopyResult(text);
+      return;
+    }
+    try {
+      void navigator.clipboard.writeText(text).catch(() => undefined);
+    } catch {
+      // Clipboard API unavailable; ignore.
+    }
+  }
+
+  private handleRetryResult(): void {
+    const element = this.activeElement;
+    if (!element) {
+      return;
+    }
+    const { actionType, actionContext } = this.resultPopoverState;
+    this.cancelActiveRequest();
+    const requestId = nextRequestId();
+    this.activeRequestId = requestId;
+    this.resultPopoverState.streaming = true;
+    this.resultPopoverState.partialResult = '';
+    this.resultPopoverState.completeResult = null;
+    this.resultPopoverState.error = null;
+    this.resultPopoverState.interrupted = false;
+    this.render();
+    this.options.onRunAction?.(element, { action: actionType, requestId, context: actionContext });
+  }
+
+  private handleReplaceResult(): void {
+    const { actionContext, completeResult } = this.resultPopoverState;
+    if (completeResult === null || actionContext.sourceField === null) {
+      return;
+    }
+    const replaced =
+      this.options.onReplaceResult?.(
+        actionContext.sourceField,
+        completeResult,
+        actionContext.sourceText,
+      ) ?? false;
+    if (replaced) {
+      this.handleCloseResult();
+    }
+  }
+
+  private handleCloseResult(): void {
+    const field = this.resultPopoverState.actionContext.sourceField;
+    this.hideResultPopover();
+    if (field instanceof HTMLElement) {
+      field.focus({ preventScroll: true });
+    }
+  }
+
+  private handleLanguageChange(language: LanguageCode): void {
+    this.resultPopoverState.actionContext = {
+      ...this.resultPopoverState.actionContext,
+      selectedLanguage: language,
+    };
+    this.render();
+  }
+
+  hideResultPopover(): void {
+    if (!this.resultPopoverState.isOpen) {
+      return;
+    }
+    this.resultPopoverState = {
+      isOpen: false,
+      actionType: 'summarize',
+      actionContext: {
+        sourceText: '',
+        sourceField: null,
+        fieldIsEditable: false,
+        hasSelection: false,
+        truncated: false,
+      },
+      streaming: false,
+      partialResult: '',
+      completeResult: null,
+      error: null,
+      interrupted: false,
+    };
+    this.cancelActiveRequest();
+    this.resultAnchorRect = null;
+    this.hideContainerIfIdle();
+    this.render();
+  }
+
+  /** Cancel the in-flight action and tell the background worker to abort it. */
+  cancelActiveRequest(): void {
+    if (this.activeRequestId === null) {
+      return;
+    }
+    this.options.onCancelAction?.(this.activeRequestId);
+    this.activeRequestId = null;
+  }
+
+  // ===== Action context =====
+
+  private resolveActionContext(): ActionContext {
+    if (!this.activeElement) {
+      return {
+        sourceText: '',
+        sourceField: null,
+        fieldIsEditable: false,
+        hasSelection: false,
+        truncated: false,
+      };
+    }
+
+    const fieldText = readFieldText(this.activeElement);
+    const selection = captureSelection(this.activeElement);
+    const hasSelection = selection !== null && selection.end > selection.start;
+    const selectedText = hasSelection ? fieldText.slice(selection.start, selection.end) : '';
+    const sourceText = hasSelection ? selectedText : fieldText;
+    const truncated = sourceText.length > MAX_ACTION_TEXT_LENGTH;
+    const finalText = truncated ? sourceText.slice(0, MAX_ACTION_TEXT_LENGTH) : sourceText;
+
+    const fieldIsEditable =
+      this.activeElement.tagName === 'TEXTAREA' ||
+      this.activeElement.tagName === 'INPUT' ||
+      (this.activeElement instanceof HTMLElement &&
+        this.activeElement.getAttribute('contenteditable') === 'true');
+
+    return {
+      sourceText: finalText,
+      sourceField: this.activeElement,
+      fieldIsEditable,
+      hasSelection,
+      truncated,
+    };
+  }
+
+  private computeMenuItemStates(context: ActionContext): QuickActionItemState[] {
+    const hasText = context.sourceText.trim().length > 0;
+    const disabledReason = hasText ? undefined : 'Select or type text first';
+    const disabled = disabledReason === undefined ? {} : { disabledReason };
+
+    return [
+      { id: 'summarize', enabled: hasText, ...disabled },
+      { id: 'explain', enabled: hasText, ...disabled },
+      { id: 'translate', enabled: hasText, ...disabled },
+      { id: 'rewrite', enabled: hasText, ...disabled },
+      { id: 'custom_prompt', enabled: true },
+    ];
+  }
+
+  // ===== Mounting, positioning and rendering =====
+
+  private resetLegacyState(): void {
     this.currentStatus = 'idle';
     this.currentError = null;
+    this.currentSuggestion = null;
+    this.currentTransformation = null;
     this.currentTranslation = null;
     this.currentImprovement = null;
     this.notice = null;
-    this.moreActionsOpen = false;
     this.undoVisible = false;
     this.isPopoverOpen = false;
     this.isMenuOpen = false;
+    this.moreActionsOpen = false;
+  }
+
+  private resetNewSurfaces(): void {
+    this.cancelActiveRequest();
+    this.menuState = { isOpen: false, itemStates: [], anchorRect: null };
+    this.customPromptState = { isOpen: false, instructionText: '' };
+    this.resultPopoverState = {
+      isOpen: false,
+      actionType: 'summarize',
+      actionContext: {
+        sourceText: '',
+        sourceField: null,
+        fieldIsEditable: false,
+        hasSelection: false,
+        truncated: false,
+      },
+      streaming: false,
+      partialResult: '',
+      completeResult: null,
+      error: null,
+      interrupted: false,
+    };
+    this.activeRequestId = null;
+    this.resultAnchorRect = null;
+  }
+
+  private hasNewSurface(): boolean {
+    return (
+      this.menuState.isOpen || this.customPromptState.isOpen || this.resultPopoverState.isOpen
+    );
+  }
+
+  private hasLegacyState(): boolean {
+    return (
+      this.currentStatus !== 'idle' ||
+      this.currentSuggestion !== null ||
+      this.currentTransformation !== null ||
+      this.currentTranslation !== null ||
+      this.currentImprovement !== null ||
+      this.notice !== null ||
+      this.undoVisible ||
+      this.isMenuOpen
+    );
+  }
+
+  private present(element: EditableFieldElement): void {
+    this.activeElement = element;
+    this.ensureMounted();
+    if (!this.container) {
+      return;
+    }
+    this.container.style.display = 'block';
+    if (this.hasNewSurface()) {
+      // New surfaces use viewport-fixed children, so neutralise the legacy
+      // panel placement left behind by a previous correction card.
+      this.container.style.left = '0px';
+      this.container.style.top = '0px';
+      this.container.style.width = 'auto';
+      this.container.style.maxHeight = '';
+      this.container.style.overflowY = 'visible';
+    }
+    this.render();
+    if (!this.hasNewSurface()) {
+      this.updatePosition();
+    }
+    this.schedulePositionUpdate();
+  }
+
+  private hideContainerIfIdle(): void {
+    if (this.hasNewSurface() || this.hasLegacyState()) {
+      return;
+    }
     if (this.container) {
       this.container.style.display = 'none';
     }
   }
 
-  destroy(): void {
-    if (this.listenersAttached) {
-      window.removeEventListener('scroll', this.handleWindowScrollOrResize, true);
-      window.removeEventListener('resize', this.handleWindowScrollOrResize);
-      document.removeEventListener('keydown', this.handleKeyDown, true);
-      document.removeEventListener('mousedown', this.handleOutsideClick, true);
-      this.listenersAttached = false;
-    }
-
-    if (this.host && this.host.parentNode) {
-      this.host.parentNode.removeChild(this.host);
-    }
-    this.host = null;
-    this.shadow = null;
-    this.container = null;
-  }
-
   private ensureMounted(): void {
-    if (this.host && document.body.contains(this.host)) {
+    if (this.host && this.surface && document.body.contains(this.host)) {
       return;
     }
 
-    this.host = document.createElement('div');
-    this.host.className = 'local-writing-assistant-host';
-    this.host.style.position = 'absolute';
-    this.host.style.top = '0';
-    this.host.style.left = '0';
-    this.host.style.width = '0';
-    this.host.style.height = '0';
-    this.host.style.zIndex = '2147483647';
+    const host = document.createElement('div');
+    host.className = 'local-writing-assistant-host';
+    host.style.position = 'absolute';
+    host.style.top = '0';
+    host.style.left = '0';
+    host.style.width = '0';
+    host.style.height = '0';
+    host.style.zIndex = '2147483647';
 
-    this.shadow = this.host.attachShadow({ mode: 'open' });
+    this.surface = createShadowSurface({ host, className: 'lwa-container' });
+    this.host = host;
+    this.container = this.surface.container;
+    this.container.style.position = 'fixed';
+    this.container.style.maxWidth = 'calc(100vw - 20px)';
+    this.container.style.display = 'none';
+    this.container.style.zIndex = '2147483647';
+    this.container.style.pointerEvents = 'auto';
 
-    const style = document.createElement('style');
-    style.textContent = `
-      :host {
-        all: initial;
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      }
-      .lwa-container {
-        position: fixed;
-        z-index: 2147483647;
-        pointer-events: auto;
-        display: none;
-        box-sizing: border-box;
-      }
-      .lwa-pill-group {
-        display: inline-flex;
-        align-items: center;
-        background: #1e293b;
-        border-radius: 9999px;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-        border: 1px solid #334155;
-        overflow: hidden;
-      }
-      .lwa-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        color: #f8fafc;
-        padding: 5px 10px;
-        font-size: 12px;
-        font-weight: 500;
-        cursor: pointer;
-        user-select: none;
-        transition: background 0.15s ease;
-      }
-      .lwa-pill:hover {
-        background: #0f172a;
-      }
-      .lwa-pill-sep {
-        width: 1px;
-        height: 14px;
-        background: #475569;
-      }
-      .lwa-spinner {
-        width: 10px;
-        height: 10px;
-        border: 2px solid #94a3b8;
-        border-top-color: #38bdf8;
-        border-radius: 50%;
-        animation: lwa-spin 0.8s linear infinite;
-      }
-      @keyframes lwa-spin {
-        to { transform: rotate(360deg); }
-      }
-      .lwa-popover {
-        margin-top: 6px;
-        background: #ffffff;
-        color: #0f172a;
-        width: 320px;
-        max-width: 90vw;
-        border-radius: 8px;
-        border: 1px solid #e2e8f0;
-        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-        padding: 12px;
-        font-size: 13px;
-        line-height: 1.5;
-        box-sizing: border-box;
-      }
-      .lwa-menu {
-        margin-top: 6px;
-        background: #ffffff;
-        color: #0f172a;
-        width: 180px;
-        border-radius: 8px;
-        border: 1px solid #e2e8f0;
-        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
-        padding: 4px;
-        box-sizing: border-box;
-      }
-      .lwa-menu-item {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 6px 10px;
-        font-size: 12px;
-        border-radius: 4px;
-        cursor: pointer;
-        color: #334155;
-      }
-      .lwa-menu-item:hover {
-        background: #f1f5f9;
-        color: #0f172a;
-      }
-      .lwa-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 11px;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        color: #64748b;
-        margin-bottom: 8px;
-        padding-bottom: 6px;
-        border-bottom: 1px solid #f1f5f9;
-      }
-      .lwa-diff {
-        margin-bottom: 12px;
-        font-size: 13px;
-      }
-      .lwa-original {
-        color: #94a3b8;
-        text-decoration: line-through;
-        margin-bottom: 4px;
-        word-break: break-word;
-      }
-      .lwa-corrected {
-        color: #047857;
-        font-weight: 500;
-        word-break: break-word;
-      }
-      .lwa-actions {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 6px;
-      }
-      .lwa-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 5px 10px;
-        border-radius: 6px;
-        font-size: 12px;
-        font-weight: 500;
-        cursor: pointer;
-        border: none;
-        transition: background 0.15s ease;
-      }
-      .lwa-btn-primary {
-        background: #0284c7;
-        color: #ffffff;
-      }
-      .lwa-btn-primary:hover {
-        background: #0369a1;
-      }
-      .lwa-btn-secondary {
-        background: #f1f5f9;
-        color: #475569;
-      }
-      .lwa-btn-secondary:hover {
-        background: #e2e8f0;
-      }
-      .lwa-error-msg {
-        color: #ef4444;
-        font-size: 12px;
-        margin-bottom: 8px;
-      }
-    `;
+    this.panelWrapper = document.createElement('div');
+    this.panelWrapper.style.width = '100%';
+    this.container.appendChild(this.panelWrapper);
 
-    this.container = document.createElement('div');
-    this.container.className = 'lwa-container';
-    this.container.addEventListener('mousedown', (e) => {
-      e.preventDefault();
+    this.container.addEventListener('mousedown', (event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('[data-allow-mousedown]')) {
+        return;
+      }
+      event.preventDefault();
     });
-    this.container.addEventListener('focusin', () => { this.panelFocused = true; });
-    this.container.addEventListener('focusout', () => { this.panelFocused = false; });
+    this.container.addEventListener('focusin', () => {
+      this.panelFocused = true;
+    });
+    this.container.addEventListener('focusout', () => {
+      this.panelFocused = false;
+    });
 
-    this.shadow.append(style, this.container);
-    document.body.appendChild(this.host);
+    this.reactRoot = createRoot(this.panelWrapper);
 
     if (!this.listenersAttached) {
       window.addEventListener('scroll', this.handleWindowScrollOrResize, true);
       window.addEventListener('resize', this.handleWindowScrollOrResize);
+      this.visualViewport = window.visualViewport ?? null;
+      if (this.visualViewport) {
+        this.visualViewport.addEventListener('resize', this.handleVisualViewportResize);
+      }
       document.addEventListener('keydown', this.handleKeyDown, true);
       document.addEventListener('mousedown', this.handleOutsideClick, true);
+      document.addEventListener('focusout', this.handleFocusOut, true);
       this.listenersAttached = true;
     }
   }
 
+  private render(): void {
+    if (!this.reactRoot) {
+      return;
+    }
+    const root = this.reactRoot;
+    const showLegacy =
+      !this.hasNewSurface() && this.hasLegacyState();
+
+    flushSync(() => {
+      root.render(
+        <>
+          {this.menuState.isOpen ? (
+            <QuickActionsMenu
+              isOpen={this.menuState.isOpen}
+              anchorRect={this.menuState.anchorRect}
+              itemStates={this.menuState.itemStates}
+              lastRewriteOption={this.rewriteSubmenuState.lastUsedOption}
+              onSelect={this.handleMenuItemSelect.bind(this)}
+              onSelectRewrite={this.handleRewriteVariant.bind(this)}
+              onClose={this.hideMenu.bind(this)}
+            />
+          ) : null}
+
+          {this.customPromptState.isOpen ? (
+            <CustomPromptInput
+              isOpen={this.customPromptState.isOpen}
+              templates={this.promptTemplates}
+              instructionText={this.customPromptState.instructionText}
+              onInstructionChange={(text) => {
+                this.customPromptState.instructionText = text;
+                this.render();
+              }}
+              onRun={this.handleCustomPromptRun.bind(this)}
+              onSave={this.handleCustomPromptSave.bind(this)}
+              onDelete={this.handleCustomPromptDelete.bind(this)}
+              onClose={this.hideCustomPrompt.bind(this)}
+            />
+          ) : null}
+
+          {this.resultPopoverState.isOpen ? (
+            <ResultPopover
+              isOpen={this.resultPopoverState.isOpen}
+              anchorRect={this.resultAnchorRect}
+              actionType={this.resultPopoverState.actionType}
+              actionContext={this.resultPopoverState.actionContext}
+              streaming={this.resultPopoverState.streaming}
+              partialResult={this.resultPopoverState.partialResult}
+              completeResult={this.resultPopoverState.completeResult}
+              error={this.resultPopoverState.error}
+              interrupted={this.resultPopoverState.interrupted}
+              onCopy={this.handleCopyResult.bind(this)}
+              onRetry={this.handleRetryResult.bind(this)}
+              onReplace={this.handleReplaceResult.bind(this)}
+              onStop={this.handleStopStreaming.bind(this)}
+              onClose={this.handleCloseResult.bind(this)}
+              onLanguageChange={this.handleLanguageChange.bind(this)}
+            />
+          ) : null}
+
+          {showLegacy ? (
+            <SuggestionView
+              status={this.currentStatus}
+              loadingLabel={this.loadingLabel}
+              error={this.currentError}
+              errorRetryState={this.errorRetryState}
+              errorLanguage={this.errorLanguage}
+              notice={this.notice}
+              suggestion={this.currentSuggestion}
+              transformation={this.currentTransformation}
+              translation={this.currentTranslation}
+              improvement={this.currentImprovement}
+              undoVisible={this.undoVisible}
+              isPopoverOpen={this.isPopoverOpen}
+              isMenuOpen={this.isMenuOpen}
+              moreActionsOpen={this.moreActionsOpen}
+              onTogglePopover={() => {
+                this.isPopoverOpen = !this.isPopoverOpen;
+                this.isMenuOpen = false;
+                this.render();
+              }}
+              onToggleMenu={() => {
+                this.isMenuOpen = !this.isMenuOpen;
+                this.isPopoverOpen = false;
+                this.render();
+              }}
+              onToggleMoreActions={() => {
+                this.moreActionsOpen = !this.moreActionsOpen;
+                this.render();
+              }}
+              onUndo={() => {
+                if (this.activeElement) {
+                  this.options.onUndo?.(this.activeElement);
+                }
+                this.clear();
+              }}
+              onAccept={() => {
+                if (this.activeElement) {
+                  this.options.onAccept(this.activeElement);
+                }
+                this.clear();
+              }}
+              onReject={() => {
+                if (this.activeElement) {
+                  this.options.onReject(this.activeElement);
+                }
+                this.clear();
+              }}
+              onApplyTransformation={() => {
+                if (this.activeElement && this.currentTransformation) {
+                  this.options.onAcceptTransformation?.(
+                    this.activeElement,
+                    this.currentTransformation.originalText,
+                    this.currentTransformation.transformedText,
+                  );
+                }
+                this.clear();
+              }}
+              onDiscardTransformation={() => {
+                this.clear();
+              }}
+              onRetry={this.retryError.bind(this)}
+              onSelectErrorLanguage={this.setErrorLanguage.bind(this)}
+              onDismiss={this.dismiss.bind(this)}
+              onTransform={(action) => {
+                if (this.activeElement) {
+                  this.options.onTransform?.(this.activeElement, action);
+                }
+              }}
+              onReplace={this.replaceSuggestion.bind(this)}
+              onCopy={this.copySuggestion.bind(this)}
+              onRegenerate={(kind) => {
+                if (!this.activeElement) {
+                  return;
+                }
+                if (kind === 'translation') {
+                  this.options.onRegenerateTranslation?.(this.activeElement);
+                } else {
+                  this.options.onRegenerateImprovement?.(this.activeElement);
+                }
+              }}
+              onFixSpelling={() => {
+                if (this.activeElement) {
+                  this.options.onFixSpelling?.(this.activeElement);
+                }
+              }}
+              onDraftEmail={() => {
+                if (this.activeElement) {
+                  this.options.onDraftEmail?.(this.activeElement);
+                }
+              }}
+            />
+          ) : null}
+        </>,
+      );
+    });
+  }
+
+  private schedulePositionUpdate(): void {
+    if (this.frameId !== null || this.isDestroyed || this.hasNewSurface()) {
+      return;
+    }
+    this.frameId = requestAnimationFrame(() => {
+      this.frameId = null;
+      if (!this.isDestroyed) {
+        this.updatePosition();
+      }
+    });
+  }
+
   private updatePosition(): void {
+    if (this.hasNewSurface()) {
+      return;
+    }
     if (!this.container || !this.activeElement || !this.activeElement.isConnected) {
       return;
     }
 
-    // `getBoundingClientRect()` is viewport-relative and the container uses
-    // `position: fixed`, so do not mix in scroll offsets here.
     const rect = this.activeElement.getBoundingClientRect();
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
-    const cardWidth = 320;
 
-    let left = rect.right - 140;
-    if (left + cardWidth > viewportWidth - 10) {
-      left = Math.max(10, viewportWidth - cardWidth - 10);
-    }
-    if (left < 10) {
-      left = 10;
+    if (this.container.style.display === 'none') {
+      this.container.style.display = 'block';
     }
 
-    let top = rect.bottom + 4;
-    if (top + 120 > viewportHeight) {
-      top = Math.max(10, rect.top - 44);
+    if (this.currentStatus === 'error') {
+      this.container.style.width = `${String(Math.min(320, Math.max(0, viewportWidth - 2 * VIEWPORT_PADDING)))}px`;
+      this.container.style.maxHeight = '';
+      this.container.style.overflowY = 'visible';
+      if (this.activeElement !== this.positionedElement) {
+        this.errorSide = null;
+        this.stickySide = null;
+        this.positionedElement = this.activeElement;
+      }
+      this.setupObservers();
+      void this.updateErrorPosition();
+      return;
     }
 
-    this.container.style.top = `${String(top)}px`;
-    this.container.style.left = `${String(left)}px`;
-    this.container.style.display = 'block';
+    const panelWidth = this.panelWrapper ? this.panelWrapper.getBoundingClientRect().width : 0;
+    const panelHeight = this.panelWrapper ? this.panelWrapper.getBoundingClientRect().height : 0;
+
+    const input: PanelPlacementInput = {
+      fieldRect: { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left },
+      panelSize: { width: panelWidth, height: panelHeight },
+      viewport: { width: viewportWidth, height: viewportHeight },
+      stickySide: this.stickySide,
+    };
+
+    const placement = computePanelPlacement(input);
+
+    this.container.style.left = `${String(placement.left)}px`;
+    this.container.style.top = `${String(placement.top)}px`;
+    this.container.style.width = `${String(placement.width)}px`;
+    this.container.style.maxHeight = `${String(placement.maxHeight)}px`;
+    this.container.style.overflowY = placement.constrained ? 'auto' : 'visible';
+
+    if (this.activeElement !== this.positionedElement) {
+      this.stickySide = null;
+      this.positionedElement = this.activeElement;
+    }
+    if (this.stickySide !== placement.side) {
+      this.stickySide = placement.side;
+    }
+
+    this.setupObservers();
   }
 
-  private render(): void {
-    if (!this.container) {
-      return;
-    }
-    this.container.innerHTML = '';
-
-    const status = this.currentStatus;
-
-    if (status === 'loading') {
-      const group = document.createElement('div');
-      group.className = 'lwa-pill-group';
-      const pill = document.createElement('div');
-      pill.className = 'lwa-pill';
-      const spinner = document.createElement('span');
-      spinner.className = 'lwa-spinner';
-      const text = document.createElement('span');
-      text.textContent = this.loadingLabel;
-      pill.append(spinner, text);
-      group.appendChild(pill);
-      this.container.appendChild(group);
+  private async updateErrorPosition(): Promise<void> {
+    const reference = this.activeElement;
+    const floating = this.container;
+    if (
+      !reference ||
+      !floating ||
+      !reference.isConnected ||
+      this.currentStatus !== 'error'
+    ) {
       return;
     }
 
-    if (status === 'error') {
-      const group = document.createElement('div');
-      group.className = 'lwa-pill-group';
-      const pill = document.createElement('div');
-      pill.className = 'lwa-pill';
-      pill.style.background = '#7f1d1d';
-      pill.textContent =
-        this.currentError?.code === 'ORIGIN_FORBIDDEN' ||
-        this.currentError?.code === 'CONNECTION_FAILED' ||
-        this.currentError === null
-          ? '⚠️ Ollama Offline'
-          : '⚠️ Assistant error';
-      group.appendChild(pill);
+    const run = ++this.errorPositionRun;
+    const preferredSide: PlacementSide = this.errorSide ?? 'below';
+    const placement = preferredSide === 'above' ? 'top-end' : 'bottom-end';
+    const opposite = preferredSide === 'above' ? 'bottom-end' : 'top-end';
 
-      const popover = document.createElement('div');
-      popover.className = 'lwa-popover';
-      const msg = document.createElement('div');
-      msg.className = 'lwa-error-msg';
-      const extensionId = typeof chrome !== 'undefined' && chrome.runtime.id ? chrome.runtime.id : '';
-      msg.textContent =
-        this.currentError?.code === 'ORIGIN_FORBIDDEN'
-          ? `CORS 403: Set OLLAMA_ORIGINS="chrome-extension://${extensionId || '*'}" and restart Ollama`
-          : this.currentError?.message || 'Cannot reach local Ollama on 127.0.0.1:11434';
+    const result = await computePosition(reference, floating, {
+      placement,
+      strategy: 'fixed',
+      middleware: [
+        offset(PANEL_GAP),
+        flip({ padding: VIEWPORT_PADDING, fallbackPlacements: [opposite] }),
+        shift({ padding: VIEWPORT_PADDING, crossAxis: true }),
+        size({
+          padding: VIEWPORT_PADDING,
+          apply({ availableHeight, elements }) {
+            const naturalHeight = elements.floating.scrollHeight;
+            const constrained = naturalHeight > availableHeight;
+            elements.floating.style.maxHeight = constrained
+              ? `${String(Math.max(0, availableHeight))}px`
+              : '';
+            elements.floating.style.overflowY = constrained ? 'auto' : 'visible';
+          },
+        }),
+      ],
+    });
 
-      const actions = document.createElement('div');
-      actions.className = 'lwa-actions';
-      const retryBtn = document.createElement('button');
-      retryBtn.className = 'lwa-btn lwa-btn-primary';
-      retryBtn.textContent = 'Retry';
-      retryBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (this.activeElement) {
-          if (this.options.onRetrySuggestions) {
-            this.options.onRetrySuggestions(this.activeElement);
-          } else {
-            this.options.onRetry?.(this.activeElement);
-          }
-        }
-      });
-
-      const dismissBtn = document.createElement('button');
-      dismissBtn.className = 'lwa-btn lwa-btn-secondary';
-      dismissBtn.textContent = 'Dismiss';
-      dismissBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.dismiss();
-      });
-
-      actions.append(dismissBtn, retryBtn);
-      popover.append(msg, actions);
-      this.container.append(group, popover);
+    if (
+      run !== this.errorPositionRun ||
+      this.activeElement !== reference
+    ) {
       return;
     }
 
-    // status is 'idle' here
-    // Informational notice (empty field, text too long)
-    if (this.notice !== null && this.isPopoverOpen) {
-      const popover = document.createElement('div');
-      popover.className = 'lwa-popover';
-      const msg = document.createElement('div');
-      msg.style.padding = '12px';
-      msg.style.textAlign = 'center';
-      msg.style.color = '#64748b';
-      msg.textContent = this.notice;
-      popover.append(msg);
-      this.container.appendChild(popover);
+    floating.style.left = `${String(result.x)}px`;
+    floating.style.top = `${String(result.y)}px`;
+
+    const resolvedSide: PlacementSide = result.placement.startsWith('top') ? 'above' : 'below';
+    this.errorSide = resolvedSide;
+    this.positionErrorArrow(result.x, resolvedSide);
+  }
+
+  private positionErrorArrow(floatingX: number, side: PlacementSide): void {
+    const arrow = this.container?.querySelector<SVGElement>('[data-slot="error-arrow"]');
+    if (!arrow || !this.container || !this.activeElement) {
       return;
     }
 
-    // Dual suggestions (translation and/or improvement) — takes priority so a
-    // completed suggestion stays visible while the other is still loading.
-    if ((this.currentTranslation || this.currentImprovement) && this.isPopoverOpen) {
-      this.renderDualSuggestions();
-      return;
-    }
+    const fieldRect = this.activeElement.getBoundingClientRect();
+    const iconRect = this.options.getIconRect?.() ?? null;
+    const iconCenterX = iconRect
+      ? iconRect.left + iconRect.width / 2
+      : fieldRect.right - 18;
+    const cardWidth = this.container.getBoundingClientRect().width;
+    const arrowLeft = Math.min(
+      Math.max(iconCenterX - floatingX - 7, 14),
+      Math.max(14, cardWidth - 28),
+    );
 
-    // Suggestions loading state (translation/improvement) - can happen when status is idle but we're generating
-    if (this.currentTranslation?.status === 'loading' || this.currentImprovement?.status === 'loading') {
-      const group = document.createElement('div');
-      group.className = 'lwa-pill-group';
-      const pill = document.createElement('div');
-      pill.className = 'lwa-pill';
-      const spinner = document.createElement('span');
-      spinner.className = 'lwa-spinner';
-      const text = document.createElement('span');
-      const parts: string[] = [];
-      if (this.currentTranslation) parts.push('Translation');
-      if (this.currentImprovement) parts.push('Improvement');
-      text.textContent = parts.join(' & ') + '...';
-      pill.append(spinner, text);
-      group.appendChild(pill);
-      this.container.appendChild(group);
-      return;
-    }
-
-    // Pill group: Suggestion + Rewrite Menu button
-    const group = document.createElement('div');
-    group.className = 'lwa-pill-group';
-
-    const pill = document.createElement('div');
-    pill.className = 'lwa-pill';
-    if (this.undoVisible && !this.currentSuggestion && !this.currentTransformation) {
-      pill.textContent = '↩ Undo';
-      pill.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (this.activeElement) {
-          this.options.onUndo?.(this.activeElement);
-        }
-        this.clear();
-      });
+    arrow.style.left = `${String(arrowLeft)}px`;
+    if (side === 'above') {
+      arrow.style.top = 'auto';
+      arrow.style.bottom = '-8px';
+      arrow.style.transform = 'rotate(180deg)';
     } else {
-      pill.textContent = this.currentSuggestion ? '✨ Fixes' : '✨ Assistant';
-      pill.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.isPopoverOpen = !this.isPopoverOpen;
-        this.isMenuOpen = false;
-        this.render();
-      });
-    }
-
-    const sep = document.createElement('div');
-    sep.className = 'lwa-pill-sep';
-
-    const menuBtn = document.createElement('div');
-    menuBtn.className = 'lwa-pill';
-    menuBtn.textContent = 'Rewrite ▾';
-    menuBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.isMenuOpen = !this.isMenuOpen;
-      this.isPopoverOpen = false;
-      this.render();
-    });
-
-    group.append(pill, sep, menuBtn);
-    this.container.appendChild(group);
-
-    // Tone menu dropdown
-    if (this.isMenuOpen) {
-      const menu = document.createElement('div');
-      menu.className = 'lwa-menu';
-
-      const items: Array<{ label: string; action: TransformAction }> = [
-        { label: '🎩 Make Formal', action: 'make_formal' },
-        { label: '⚡ Make Concise', action: 'make_concise' },
-        { label: '✍️ Continue Writing', action: 'continue_writing' },
-        { label: '🔍 Expand Idea', action: 'expand' },
-      ];
-
-      for (const item of items) {
-        const itemEl = document.createElement('div');
-        itemEl.className = 'lwa-menu-item';
-        itemEl.textContent = item.label;
-        itemEl.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.isMenuOpen = false;
-          if (this.activeElement) {
-            this.options.onTransform?.(this.activeElement, item.action);
-          }
-        });
-        menu.appendChild(itemEl);
-      }
-      this.container.appendChild(menu);
-      return;
-    }
-
-    // Transformation Result Preview
-    if (this.currentTransformation && this.isPopoverOpen) {
-      const popover = document.createElement('div');
-      popover.className = 'lwa-popover';
-
-      const header = document.createElement('div');
-      header.className = 'lwa-header';
-      header.textContent = `Rewrite: ${this.currentTransformation.action.replace('_', ' ')}`;
-
-      const diff = document.createElement('div');
-      diff.className = 'lwa-diff';
-
-      const original = document.createElement('div');
-      original.className = 'lwa-original';
-      original.textContent = this.currentTransformation.originalText;
-
-      const transformed = document.createElement('div');
-      transformed.className = 'lwa-corrected';
-      transformed.textContent = this.currentTransformation.transformedText;
-
-      diff.append(original, transformed);
-
-      const actions = document.createElement('div');
-      actions.className = 'lwa-actions';
-
-      const rejectBtn = document.createElement('button');
-      rejectBtn.className = 'lwa-btn lwa-btn-secondary';
-      rejectBtn.textContent = 'Discard';
-      rejectBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.clear();
-      });
-
-      const acceptBtn = document.createElement('button');
-      acceptBtn.className = 'lwa-btn lwa-btn-primary';
-      acceptBtn.textContent = 'Apply';
-      acceptBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (this.activeElement && this.currentTransformation) {
-          this.options.onAcceptTransformation?.(
-            this.activeElement,
-            this.currentTransformation.originalText,
-            this.currentTransformation.transformedText,
-          );
-        }
-        this.clear();
-      });
-
-      actions.append(rejectBtn, acceptBtn);
-      popover.append(header, diff, actions);
-      this.container.appendChild(popover);
-      return;
-    }
-
-    // Suggestion Popover
-    if (this.currentSuggestion && this.isPopoverOpen) {
-      const popover = document.createElement('div');
-      popover.className = 'lwa-popover';
-
-      const header = document.createElement('div');
-      header.className = 'lwa-header';
-      const modelBadge = document.createElement('span');
-      modelBadge.textContent = this.currentSuggestion.model || 'Local AI';
-      header.appendChild(modelBadge);
-
-      const diff = document.createElement('div');
-      diff.className = 'lwa-diff';
-
-      const original = document.createElement('div');
-      original.className = 'lwa-original';
-      original.textContent = this.currentSuggestion.originalText;
-
-      const corrected = document.createElement('div');
-      corrected.className = 'lwa-corrected';
-      corrected.textContent = this.currentSuggestion.correctedText;
-
-      diff.append(original, corrected);
-
-      const actions = document.createElement('div');
-      actions.className = 'lwa-actions';
-
-      const rejectBtn = document.createElement('button');
-      rejectBtn.className = 'lwa-btn lwa-btn-secondary';
-      rejectBtn.textContent = 'Ignore';
-      rejectBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (this.activeElement) {
-          this.options.onReject(this.activeElement);
-        }
-        this.clear();
-      });
-
-      const acceptBtn = document.createElement('button');
-      acceptBtn.className = 'lwa-btn lwa-btn-primary';
-      acceptBtn.textContent = 'Accept';
-      acceptBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (this.activeElement) {
-          this.options.onAccept(this.activeElement);
-        }
-        this.clear();
-      });
-
-      actions.append(rejectBtn, acceptBtn);
-      popover.append(header, diff, actions);
-      this.container.appendChild(popover);
+      arrow.style.top = '-8px';
+      arrow.style.bottom = 'auto';
+      arrow.style.transform = 'none';
     }
   }
 
-  private renderDualSuggestions(): void {
-    const popover = document.createElement('div');
-    popover.className = 'lwa-popover';
+  private setupObservers(): void {
+    if (!this.activeElement) return;
 
-    const panelHeader = document.createElement('div');
-    panelHeader.style.cssText =
-      'display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;';
-    const panelTitle = document.createElement('strong');
-    panelTitle.textContent = 'Suggestions';
-    panelTitle.style.fontSize = '12px';
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.textContent = '✕';
-    closeBtn.setAttribute('aria-label', 'Close suggestions');
-    closeBtn.style.cssText =
-      'background:none;border:none;cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;color:#64748b;';
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.dismiss();
-    });
-    panelHeader.append(panelTitle, closeBtn);
-    popover.appendChild(panelHeader);
+    if (!this.fieldResizeObserver) {
+      this.fieldResizeObserver = new ResizeObserver(() => {
+        this.schedulePositionUpdate();
+      });
+    }
+    this.fieldResizeObserver.observe(this.activeElement);
 
-    const langNames: Record<'en' | 'fr', string> = { en: 'English', fr: 'French' };
+    if (this.panelWrapper) {
+      if (!this.wrapperResizeObserver) {
+        this.wrapperResizeObserver = new ResizeObserver(() => {
+          this.schedulePositionUpdate();
+        });
+      }
+      this.wrapperResizeObserver.observe(this.panelWrapper);
+    }
+  }
+
+  private cleanupObservers(): void {
+    if (this.fieldResizeObserver) {
+      this.fieldResizeObserver.disconnect();
+      this.fieldResizeObserver = null;
+    }
+    if (this.wrapperResizeObserver) {
+      this.wrapperResizeObserver.disconnect();
+      this.wrapperResizeObserver = null;
+    }
+  }
+
+  private retryError(): void {
     const element = this.activeElement;
-
-    if (this.currentTranslation) {
-      const trans = this.currentTranslation;
-      popover.appendChild(
-        this.renderSuggestionSection({
-          badge:
-            trans.status === 'loading'
-              ? '🌐 Translating…'
-              : `🌐 ${langNames[trans.sourceLanguage]} → ${langNames[trans.targetLanguage]}`,
-          originalText: trans.originalText,
-          resultText: trans.translatedText,
-          isLoading: trans.status === 'loading',
-          divider: this.currentImprovement !== null,
-          onReplace: (value) => {
-            if (element) {
-              this.options.onReplaceTranslation?.(element, value);
-            }
-          },
-          onCopy: (value) => {
-            this.options.onCopyTranslation?.(value);
-          },
-          onRegenerate: () => {
-            if (element) {
-              this.options.onRegenerateTranslation?.(element);
-            }
-          },
-        }),
-      );
+    if (!element) {
+      return;
     }
-
-    if (this.currentImprovement) {
-      const imp = this.currentImprovement;
-      popover.appendChild(
-        this.renderSuggestionSection({
-          badge:
-            imp.status === 'loading'
-              ? '✨ Improving…'
-              : `✨ Improved (${langNames[imp.language]})`,
-          originalText: imp.originalText,
-          resultText: imp.improvedText,
-          isLoading: imp.status === 'loading',
-          divider: false,
-          onReplace: (value) => {
-            if (element) {
-              this.options.onReplaceImprovement?.(element, value);
-            }
-          },
-          onCopy: (value) => {
-            this.options.onCopyImprovement?.(value);
-          },
-          onRegenerate: () => {
-            if (element) {
-              this.options.onRegenerateImprovement?.(element);
-            }
-          },
-        }),
-      );
-    }
-
-    // "More actions": keep the existing manual transformations available.
-    const moreSection = document.createElement('div');
-    moreSection.style.marginTop = '12px';
-    moreSection.style.paddingTop = '12px';
-    moreSection.style.borderTop = '1px solid #f1f5f9';
-
-    const moreToggle = document.createElement('button');
-    moreToggle.type = 'button';
-    moreToggle.className = 'lwa-btn lwa-btn-secondary';
-    moreToggle.textContent = this.moreActionsOpen ? 'More actions ▴' : 'More actions ▾';
-    moreToggle.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.moreActionsOpen = !this.moreActionsOpen;
-      this.render();
-    });
-    moreSection.appendChild(moreToggle);
-
-    if (this.moreActionsOpen) {
-      const transforms: Array<{ action: TransformAction; label: string }> = [
-        { action: 'make_formal', label: 'Make formal' },
-        { action: 'make_concise', label: 'Make concise' },
-        { action: 'continue_writing', label: 'Continue writing' },
-        { action: 'expand', label: 'Expand' },
-      ];
-      const moreActions = document.createElement('div');
-      moreActions.className = 'lwa-actions';
-      moreActions.style.marginTop = '8px';
-      moreActions.style.flexWrap = 'wrap';
-      for (const { action, label } of transforms) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'lwa-btn lwa-btn-secondary';
-        btn.textContent = label;
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (element) {
-            this.options.onTransform?.(element, action);
-          }
-        });
-        moreActions.appendChild(btn);
+    const language =
+      this.currentError?.code === 'INVALID_INPUT' ? (this.errorLanguage ?? undefined) : undefined;
+    this.errorRetryState = 'loading';
+    this.render();
+    if (this.options.onRetrySuggestions) {
+      if (language) {
+        this.options.onRetrySuggestions(element, language);
+      } else {
+        this.options.onRetrySuggestions(element);
       }
-      moreSection.appendChild(moreActions);
-    }
-
-    popover.appendChild(moreSection);
-
-    if (this.container) {
-      this.container.appendChild(popover);
+    } else {
+      this.options.onRetry?.(element);
     }
   }
 
-  private renderSuggestionSection(config: {
-    badge: string;
-    originalText: string;
-    resultText: string;
-    isLoading: boolean;
-    divider: boolean;
-    onReplace: (text: string) => void;
-    onCopy: (text: string) => void;
-    onRegenerate: () => void;
-  }): HTMLElement {
-    const section = document.createElement('div');
-    if (config.divider) {
-      section.style.marginBottom = '16px';
-      section.style.paddingBottom = '16px';
-      section.style.borderBottom = '1px solid #f1f5f9';
+  private setErrorLanguage(language: ErrorLanguage): void {
+    this.errorLanguage = language;
+    this.render();
+  }
+
+  private errorControls(): HTMLElement[] {
+    return Array.from(
+      this.container?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), select:not([disabled])',
+      ) ?? [],
+    );
+  }
+
+  private handleErrorTab(event: KeyboardEvent): void {
+    const field = this.activeElement;
+    if (!field || !this.container) {
+      return;
     }
 
-    const header = document.createElement('div');
-    header.className = 'lwa-header';
-    const badge = document.createElement('span');
-    badge.textContent = config.badge;
-    header.appendChild(badge);
-    section.appendChild(header);
+    const shadowActive = this.surface?.root.activeElement ?? null;
+    const insidePanel = shadowActive !== null && this.container.contains(shadowActive);
+    const onField = document.activeElement === field;
 
-    if (config.isLoading) {
-      const loading = document.createElement('div');
-      loading.style.cssText =
-        'display:flex;align-items:center;gap:6px;color:#64748b;padding:8px 0;';
-      const spinner = document.createElement('span');
-      spinner.className = 'lwa-spinner';
-      const label = document.createElement('span');
-      label.textContent = 'Generating…';
-      loading.append(spinner, label);
-      section.appendChild(loading);
-      return section;
+    if (onField) {
+      if (event.shiftKey) {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.errorControls()[0]?.focus({ preventScroll: true });
+      return;
     }
 
-    const diff = document.createElement('div');
-    diff.className = 'lwa-diff';
+    if (!insidePanel) {
+      return;
+    }
 
-    const original = document.createElement('div');
-    original.className = 'lwa-original';
-    original.textContent = config.originalText;
+    const controls = this.errorControls();
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (!first || !last) {
+      return;
+    }
+    if (!event.shiftKey && shadowActive === last) {
+      event.preventDefault();
+      field.focus({ preventScroll: true });
+    } else if (event.shiftKey && shadowActive === first) {
+      event.preventDefault();
+      field.focus({ preventScroll: true });
+    }
+  }
 
-    const result = document.createElement('div');
-    result.className = 'lwa-corrected';
-    result.textContent = config.resultText;
+  private replaceSuggestion(kind: SuggestionKind): void {
+    const element = this.activeElement;
+    if (!element) {
+      return;
+    }
+    const state = kind === 'translation' ? this.currentTranslation : this.currentImprovement;
+    if (!state) {
+      return;
+    }
+    const resultText = 'translatedText' in state ? state.translatedText : state.improvedText;
+    const replaced =
+      kind === 'translation'
+        ? (this.options.onReplaceTranslation?.(element, resultText, state.originalText) ?? false)
+        : (this.options.onReplaceImprovement?.(element, resultText, state.originalText) ?? false);
 
-    diff.append(original, result);
-    section.appendChild(diff);
+    if (!replaced) {
+      this.currentTranslation = null;
+      this.currentImprovement = null;
+      this.notice = 'The text changed since these suggestions were generated.';
+      this.render();
+      return;
+    }
+    this.clear();
+  }
 
-    const actions = document.createElement('div');
-    actions.className = 'lwa-actions';
-    actions.style.marginTop = '8px';
-
-    const replaceBtn = document.createElement('button');
-    replaceBtn.className = 'lwa-btn lwa-btn-primary';
-    replaceBtn.textContent = 'Replace';
-    replaceBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      config.onReplace(config.resultText);
-      this.clear();
-    });
-
-    const copyBtn = document.createElement('button');
-    copyBtn.className = 'lwa-btn lwa-btn-secondary';
-    copyBtn.textContent = 'Copy';
-    copyBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      config.onCopy(config.resultText);
-    });
-
-    const regenBtn = document.createElement('button');
-    regenBtn.className = 'lwa-btn lwa-btn-secondary';
-    regenBtn.textContent = 'Regenerate';
-    regenBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      config.onRegenerate();
-    });
-
-    actions.append(replaceBtn, copyBtn, regenBtn);
-    section.appendChild(actions);
-    return section;
+  private copySuggestion(kind: SuggestionKind): void {
+    if (kind === 'translation') {
+      if (this.currentTranslation) {
+        this.options.onCopyTranslation?.(this.currentTranslation.translatedText);
+      }
+      return;
+    }
+    if (this.currentImprovement) {
+      this.options.onCopyImprovement?.(this.currentImprovement.improvedText);
+    }
   }
 
   private handleWindowScrollOrResize = (): void => {
     if (this.activeElement) {
-      this.updatePosition();
+      this.schedulePositionUpdate();
     }
   };
 
-  private handleKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && this.activeElement) {
+  private handleVisualViewportResize = (): void => {
+    if (this.activeElement) {
+      this.schedulePositionUpdate();
+    }
+  };
+
+  private handleFocusOut = (event: FocusEvent): void => {
+    if (!this.menuState.isOpen) {
+      return;
+    }
+    const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+    if (next && (this.contains(next) || this.activeElement?.contains(next))) {
+      return;
+    }
+    this.hideMenu();
+  };
+
+  private handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && this.activeElement) {
+      if (this.customPromptState.isOpen) {
+        this.hideCustomPrompt();
+        return;
+      }
+      if (this.resultPopoverState.isOpen) {
+        this.handleCloseResult();
+        return;
+      }
+      if (this.menuState.isOpen) {
+        const element = this.activeElement;
+        this.hideMenu();
+        element.focus({ preventScroll: true });
+        return;
+      }
       const element = this.activeElement;
       if (this.currentSuggestion) {
         this.options.onReject(element);
       }
       this.options.onCancel?.(element);
       this.dismiss();
+      return;
+    }
+
+    if (event.key === 'Tab' && this.currentStatus === 'error') {
+      this.handleErrorTab(event);
     }
   };
 
-  private handleOutsideClick = (e: MouseEvent): void => {
+  private handleOutsideClick = (event: MouseEvent): void => {
     if (!this.host || !this.activeElement) {
       return;
     }
-    const target = e.target as Node | null;
-    if (target && !this.host.contains(target) && !this.activeElement.contains(target)) {
+    const target = event.target as Node | null;
+    const isAssistantSurface = (
+      window as unknown as { __LW_ICON_SURFACE__?: (node: Node) => boolean }
+    ).__LW_ICON_SURFACE__;
+    if (
+      target &&
+      !this.host.contains(target) &&
+      !this.activeElement.contains(target) &&
+      !(isAssistantSurface?.(target) ?? false)
+    ) {
+      if (this.customPromptState.isOpen) {
+        this.hideCustomPrompt();
+        return;
+      }
+      if (this.resultPopoverState.isOpen) {
+        this.handleCloseResult();
+        return;
+      }
+      if (this.menuState.isOpen) {
+        this.hideMenu();
+        return;
+      }
       this.dismiss();
     }
   };

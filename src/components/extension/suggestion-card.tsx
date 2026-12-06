@@ -63,7 +63,7 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
       <div
         ref={ref}
         className={cn(
-          'flex w-[336px] flex-col gap-3 rounded-lg ring-1 ring-inset ring-border bg-card p-4 text-card-foreground',
+          'flex w-[336px] max-w-full flex-col gap-4 rounded-lg bg-card p-5 text-card-foreground ring-1 ring-inset ring-border',
           className,
         )}
         aria-busy={busy || undefined}
@@ -85,7 +85,7 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
           </Button>
         </div>
 
-        <div className="flex min-h-[93px] flex-col gap-2">
+        <div className="flex min-h-[93px] flex-col gap-3">
           {state === 'loading' ? (
             <div className="flex flex-col gap-2" aria-label="Generating suggestion">
               <Skeleton className="w-full" />
@@ -119,20 +119,21 @@ const SuggestionCard = React.forwardRef<HTMLDivElement, SuggestionCardProps>(
           )}
         </div>
 
-        <div className="flex h-7 items-center gap-2">
-          <Button size="xs" onClick={onReplace} disabled={busy || state === 'error'}>
+        <div className="flex h-8 items-center gap-2">
+          <Button size="xs" className="px-4" onClick={onReplace} disabled={busy || state === 'error'}>
             Replace
           </Button>
           <Button
             size="xs"
             variant="outline"
+            className="px-4"
             onClick={onCopy}
             disabled={busy || state === 'error'}
           >
             <Copy aria-hidden="true" />
             Copy
           </Button>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex items-center gap-2">
             <Button
               size="icon-sm"
               variant="ghost"

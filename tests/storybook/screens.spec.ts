@@ -243,10 +243,11 @@ test.describe('Screens / Field Popover', () => {
 
   test('suggestion popover is a 360px card with 16px padding', async ({ page }) => {
     await openStory(page, 'screens-field-popover--suggestion');
-    const card = await readMetrics(page, '[class*="w-[360px]"]');
-    expect(card.width).toBe(360);
-    expect(card.borderRadius).toBe('10px');
-    expect(card.paddingLeft).toBe('16px');
+    // Target the popover shell (rounded-xl) not the inner card (rounded-lg)
+    const popover = await readMetrics(page, '.rounded-xl.bg-popover');
+    expect(popover.width).toBe(360);
+    expect(popover.borderRadius).toBe('12px');
+    expect(popover.paddingLeft).toBe('16px');
 
     const kind = await readMetricsByText(page, 'Improvement');
     expect(kind.color).toBe('rgb(11, 110, 91)');
@@ -263,11 +264,11 @@ test.describe('Screens / Field Popover', () => {
     expect(textarea.height).toBe(68);
   });
 
-  test('multi popover stacks two 336px cards with a 12px inset', async ({ page }) => {
+  test('multi popover stacks two 336px cards with a 16px inset', async ({ page }) => {
     await openStory(page, 'screens-field-popover--multi');
-    const shell = await readMetrics(page, '[class*="w-[360px]"]');
+    const shell = await readMetrics(page, '.rounded-xl.bg-popover');
     expect(shell.width).toBe(360);
-    expect(shell.paddingLeft).toBe('12px');
+    expect(shell.paddingLeft).toBe('16px');
     expect(shell.borderRadius).toBe('12px');
 
     const cards = await page.evaluate(() => {
@@ -320,6 +321,9 @@ test.describe('Screens accessibility', () => {
     'screens-in-page--spelling',
     'screens-in-page--hook',
     'screens-in-page--mixed',
+    'screens-in-context--gmail-compose',
+    'screens-in-context--gmail-thread',
+    'screens-in-context--git-hub-pr',
   ];
 
   for (const story of stories) {

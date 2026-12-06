@@ -6,13 +6,26 @@ import {
   isEligibleField,
   isTextEligible,
   resolveEditableFieldFromTarget,
+  resolveInsertionFieldFromTarget,
   type EditableFieldElement,
 } from './field-detector.ts';
+import { captureSelection } from './cursor-manager.ts';
 
 export interface DebouncedInputEvent {
   element: EditableFieldElement;
   text: string;
   timestamp: number;
+}
+
+/**
+ * The most recently focused insertion target. Unlike the active field, it is
+ * kept after focus leaves the page (for example when the user clicks the
+ * extension popup) so insertion still lands at the last caret position.
+ */
+export interface InsertionTargetSnapshot {
+  element: EditableFieldElement;
+  selection: { start: number; end: number } | null;
+  lastFocused: number;
 }
 
 export interface InputObserverConfig {
@@ -22,6 +35,17 @@ export interface InputObserverConfig {
   hostname: string;
   excludedDomains: readonly string[];
   excludedSelectors: readonly string[];
+  trackInsertionTarget: boolean;
+  // Auto-correction config
+  autoCorrectEnabled: boolean;
+  autoCorrectDebounceMs: number;
+  autoCorrectMinWordLength: number;
+  autoCorrectMaxWordLength: number;
+  autoCorrectLanguage: string;
+  autoCorrectIgnoreList: readonly string[];
+  autoCorrectPerLanguageEnabled: Record<string, boolean>;
+  autoCorrectPerSiteDisabled: Record<string, boolean>;
+  personalDictionary: readonly string[];
 }
 
 export interface InputObserverCallbacks {
@@ -30,6 +54,20 @@ export interface InputObserverCallbacks {
   onActiveFieldChange?: (element: EditableFieldElement | null) => void;
   onInputActivity?: (element: EditableFieldElement) => void;
   onInputDebounced?: (event: DebouncedInputEvent) => void;
+  onInsertionTargetChange?: (target: InsertionTargetSnapshot | null) => void;
+  // Auto-correction callback
+  onAutoCorrectWord?: (event: {
+    element: EditableFieldElement;
+    word: string;
+    startOffset: number;
+    endOffset: number;
+    language: string;
+    isCapitalized: boolean;
+    isAllCaps: boolean;
+    contextBefore: string;
+    contextAfter: string;
+  }) => void;
+  onHistoryUndo?: (element: EditableFieldElement) => void;
 }
 
 export interface InputObserverOptions extends Partial<InputObserverConfig>, InputObserverCallbacks {
@@ -63,6 +101,7 @@ export class InputObserver {
   private readonly inputListeners = new Map<EditableFieldElement, () => void>();
   private mutationObserver: MutationObserver | null = null;
   private activeField: EditableFieldElement | null = null;
+  private insertionTarget: InsertionTargetSnapshot | null = null;
   private started = false;
 
   constructor(options: InputObserverOptions = {}) {
@@ -73,6 +112,11 @@ export class InputObserver {
       ...(options.onActiveFieldChange ? { onActiveFieldChange: options.onActiveFieldChange } : {}),
       ...(options.onInputActivity ? { onInputActivity: options.onInputActivity } : {}),
       ...(options.onInputDebounced ? { onInputDebounced: options.onInputDebounced } : {}),
+      ...(options.onInsertionTargetChange
+        ? { onInsertionTargetChange: options.onInsertionTargetChange }
+        : {}),
+      ...(options.onAutoCorrectWord ? { onAutoCorrectWord: options.onAutoCorrectWord } : {}),
+      ...(options.onHistoryUndo ? { onHistoryUndo: options.onHistoryUndo } : {}),
     };
     this.config = {
       enabled: options.enabled ?? true,
@@ -81,6 +125,17 @@ export class InputObserver {
       hostname: options.hostname ?? (typeof location !== 'undefined' ? location.hostname : ''),
       excludedDomains: options.excludedDomains ?? [],
       excludedSelectors: options.excludedSelectors ?? [],
+      trackInsertionTarget: options.trackInsertionTarget ?? false,
+      // Auto-correction defaults
+      autoCorrectEnabled: options.autoCorrectEnabled ?? false,
+      autoCorrectDebounceMs: options.autoCorrectDebounceMs ?? 50,
+      autoCorrectMinWordLength: options.autoCorrectMinWordLength ?? 2,
+      autoCorrectMaxWordLength: options.autoCorrectMaxWordLength ?? 50,
+      autoCorrectLanguage: options.autoCorrectLanguage ?? 'auto',
+      autoCorrectIgnoreList: options.autoCorrectIgnoreList ?? [],
+      autoCorrectPerLanguageEnabled: options.autoCorrectPerLanguageEnabled ?? {},
+      autoCorrectPerSiteDisabled: options.autoCorrectPerSiteDisabled ?? {},
+      personalDictionary: options.personalDictionary ?? [],
     };
   }
 
@@ -92,6 +147,17 @@ export class InputObserver {
 
     this.root.addEventListener('focusin', this.handleFocusIn);
     this.root.addEventListener('focusout', this.handleFocusOut);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('selectionchange', this.handleSelectionChange);
+    }
+
+    // Auto-correction: listen for beforeinput/input events for word boundary detection
+    if (this.config.autoCorrectEnabled) {
+      this.root.addEventListener('beforeinput', this.handleBeforeInput, true);
+      this.root.addEventListener('input', this.handleInput, true);
+      this.root.addEventListener('compositionstart', this.handleCompositionStart, true);
+      this.root.addEventListener('compositionend', this.handleCompositionEnd, true);
+    }
 
     if (!this.isSiteDisabled()) {
       this.scanRoot(this.root);
@@ -123,6 +189,15 @@ export class InputObserver {
 
     this.root.removeEventListener('focusin', this.handleFocusIn);
     this.root.removeEventListener('focusout', this.handleFocusOut);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('selectionchange', this.handleSelectionChange);
+    }
+
+    // Auto-correction: remove event listeners
+    this.root.removeEventListener('beforeinput', this.handleBeforeInput, true);
+    this.root.removeEventListener('input', this.handleInput, true);
+    this.root.removeEventListener('compositionstart', this.handleCompositionStart, true);
+    this.root.removeEventListener('compositionend', this.handleCompositionEnd, true);
 
     if (this.mutationObserver) {
       this.mutationObserver.disconnect();
@@ -134,6 +209,7 @@ export class InputObserver {
       this.unobserveField(element);
     }
     this.updateActiveField(null);
+    this.setInsertionTarget(null);
   }
 
   updateConfig(partial: Partial<InputObserverConfig>): void {
@@ -146,12 +222,17 @@ export class InputObserver {
       return;
     }
 
+    if (!this.config.trackInsertionTarget) {
+      this.setInsertionTarget(null);
+    }
+
     if (this.isSiteDisabled()) {
       this.clearAllTimers();
       for (const element of Array.from(this.observedFields)) {
         this.unobserveField(element);
       }
       this.updateActiveField(null);
+      this.setInsertionTarget(null);
       return;
     }
 
@@ -169,6 +250,15 @@ export class InputObserver {
 
   getActiveField(): EditableFieldElement | null {
     return this.activeField;
+  }
+
+  /**
+   * The editor that most recently received focus, together with the caret or
+   * selection it had at that point. It deliberately survives focus leaving the
+   * page so the popup can insert at the last known position.
+   */
+  getInsertionTarget(): InsertionTargetSnapshot | null {
+    return this.insertionTarget;
   }
 
   cancelPending(element: EditableFieldElement): void {
@@ -242,12 +332,19 @@ export class InputObserver {
     if (this.activeField === element) {
       this.updateActiveField(null);
     }
+    if (this.insertionTarget?.element === element) {
+      this.setInsertionTarget(null);
+    }
     this.callbacks.onFieldRemoved?.(element);
   }
 
   private handleFieldInput(element: EditableFieldElement): void {
     if (this.suppressedFields.has(element)) {
       return;
+    }
+
+    if (this.insertionTarget?.element === element) {
+      this.refreshInsertionTarget(element);
     }
 
     this.cancelPending(element);
@@ -311,6 +408,42 @@ export class InputObserver {
     this.callbacks.onActiveFieldChange?.(next);
   }
 
+  private setInsertionTarget(next: InsertionTargetSnapshot | null): void {
+    if (this.insertionTarget === next) {
+      return;
+    }
+    this.insertionTarget = next;
+    this.callbacks.onInsertionTargetChange?.(next);
+  }
+
+  /** Capture the current caret/selection for the tracked insertion editor. */
+  private refreshInsertionTarget(element: EditableFieldElement): void {
+    if (!this.config.trackInsertionTarget || !element.isConnected) {
+      return;
+    }
+    const snapshot = captureSelection(element);
+    // Focus loss can make the DOM selection unavailable even though the caret
+    // is still valid for insertion. Keep the last known range in that case.
+    const previous =
+      this.insertionTarget?.element === element ? this.insertionTarget.selection : null;
+    this.setInsertionTarget({
+      element,
+      selection: snapshot ? { start: snapshot.start, end: snapshot.end } : previous,
+      lastFocused: Date.now(),
+    });
+  }
+
+  private readonly handleSelectionChange = (): void => {
+    if (!this.started || !this.config.trackInsertionTarget || this.isSiteDisabled()) {
+      return;
+    }
+    const target = this.insertionTarget;
+    if (!target || !target.element.isConnected) {
+      return;
+    }
+    this.refreshInsertionTarget(target.element);
+  };
+
   private readonly handleFocusIn = (event: Event): void => {
     if (this.isSiteDisabled()) {
       return;
@@ -322,6 +455,13 @@ export class InputObserver {
       this.observeField(field);
     }
     this.updateActiveField(field);
+
+    const insertionField = resolveInsertionFieldFromTarget(event.target, {
+      excludedSelectors: this.config.excludedSelectors,
+    });
+    if (insertionField) {
+      this.refreshInsertionTarget(insertionField);
+    }
   };
 
   private readonly handleFocusOut = (event: Event): void => {
@@ -332,6 +472,16 @@ export class InputObserver {
     if (leavingField) {
       this.cancelPending(leavingField);
     }
+
+    // Keep the caret position from the moment focus leaves. The editor is the
+    // insertion target even after the user clicks the extension popup.
+    const leavingInsertionField = resolveInsertionFieldFromTarget(focusEvent.target, {
+      excludedSelectors: this.config.excludedSelectors,
+    });
+    if (leavingInsertionField && this.insertionTarget?.element === leavingInsertionField) {
+      this.refreshInsertionTarget(leavingInsertionField);
+    }
+
     const enteringField = resolveEditableFieldFromTarget(focusEvent.relatedTarget, {
       excludedSelectors: this.config.excludedSelectors,
     });
@@ -372,6 +522,10 @@ export class InputObserver {
         this.unobserveField(observed);
       }
     }
+    const target = this.insertionTarget;
+    if (target && (target.element === node || node.contains(target.element))) {
+      this.setInsertionTarget(null);
+    }
   }
 
   private handleAttributeMutation(target: Element): void {
@@ -385,4 +539,215 @@ export class InputObserver {
       this.observeField(target);
     }
   }
+
+  // ========== Auto-correction event handlers ==========
+
+  private readonly handleBeforeInput = (rawEvent: Event): void => {
+    if (!this.config.autoCorrectEnabled) return;
+    const event = rawEvent as InputEvent;
+    
+    const target = event.target as EditableFieldElement | null;
+    if (!target || !this.isEligibleForAutoCorrect(target)) return;
+
+    // Only trigger on space or Enter (not punctuation per clarification)
+    if (event.inputType === 'insertText' && event.data) {
+      const lastChar = event.data.slice(-1);
+      if (lastChar !== ' ' && lastChar !== '\n') return;
+    } else if (event.inputType !== 'insertText') {
+      return;
+    }
+
+    this.scheduleAutoCorrect(target);
+  };
+
+  private readonly handleInput = (rawEvent: Event): void => {
+    if (!this.config.autoCorrectEnabled) return;
+    const event = rawEvent as InputEvent;
+    
+    const target = event.target as EditableFieldElement | null;
+    if (!target || !this.isEligibleForAutoCorrect(target)) return;
+
+    if (event.inputType === 'historyUndo') {
+      this.callbacks.onHistoryUndo?.(target);
+      return;
+    }
+
+    // Fallback for browsers without beforeinput support
+    if (event.inputType === 'insertText' && event.data) {
+      const lastChar = event.data.slice(-1);
+      if (lastChar !== ' ' && lastChar !== '\n') return;
+    } else if (event.inputType !== 'insertText') {
+      return;
+    }
+
+    this.scheduleAutoCorrect(target);
+  };
+
+  private readonly handleCompositionStart = (rawEvent: Event): void => {
+    const event = rawEvent as CompositionEvent;
+    const target = event.target as EditableFieldElement | null;
+    if (target) {
+      (target as any).__composing = true;
+    }
+  };
+
+  private readonly handleCompositionEnd = (rawEvent: Event): void => {
+    const event = rawEvent as CompositionEvent;
+    const target = event.target as EditableFieldElement | null;
+    if (target) {
+      (target as any).__composing = false;
+      // Check for word boundary after composition ends
+      if (this.config.autoCorrectEnabled && this.isEligibleForAutoCorrect(target)) {
+        this.scheduleAutoCorrect(target);
+      }
+    }
+  };
+
+  private isEligibleForAutoCorrect(element: EditableFieldElement): boolean {
+    // Check if element is eligible for auto-correction
+    if (!isEligibleField(element, { excludedSelectors: this.config.excludedSelectors })) {
+      return false;
+    }
+
+    // Skip sensitive fields
+    if (element instanceof HTMLInputElement) {
+      const excludedTypes = ['password', 'email', 'url', 'number', 'search', 'tel'];
+      if (excludedTypes.includes(element.type)) return false;
+      if (element.autocomplete === 'off') return false;
+      if (element.spellcheck === false) return false;
+    }
+
+    // Skip fields with special attributes
+    if (element.hasAttribute('data-1p-ignore') ||
+        element.hasAttribute('data-lpignore') ||
+        element.hasAttribute('data-bwignore') ||
+        element.hasAttribute('data-wa-ignore') ||
+        element.hasAttribute('data-writing-assistant-ignore')) {
+      return false;
+    }
+
+    // Skip code editors
+    if (element.closest('.monaco-editor, .CodeMirror, .ace_editor, pre, code')) {
+      return false;
+    }
+
+    // Check per-site disable
+    const hostname = this.config.hostname.toLowerCase();
+    if (this.config.autoCorrectPerSiteDisabled[hostname] === true) {
+      return false;
+    }
+
+    return true;
+  }
+
+  private scheduleAutoCorrect(element: EditableFieldElement): void {
+    if ((element as any).__composing) return; // Don't interrupt IME composition
+    
+    // Clear existing timer
+    const existingTimer = this.autoCorrectTimers?.get(element);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    // Initialize timer map if needed
+    if (!this.autoCorrectTimers) {
+      this.autoCorrectTimers = new Map();
+    }
+
+    // Debounce the auto-correction
+    const timer = setTimeout(() => {
+      this.autoCorrectTimers?.delete(element);
+      this.performAutoCorrect(element);
+    }, this.config.autoCorrectDebounceMs);
+
+    this.autoCorrectTimers.set(element, timer);
+  }
+
+  private performAutoCorrect(element: EditableFieldElement): void {
+    const text = extractFieldText(element);
+    const selection = captureSelection(element);
+    if (!selection || selection.end <= selection.start) return;
+
+    const caretOffset = selection.end;
+    const wordInfo = this.extractCompletedWord(text, caretOffset);
+    if (!wordInfo) return;
+
+    const word = wordInfo.word;
+    if (this.shouldSkipWord(word)) return;
+
+    // Check if word is in personal dictionary
+    if (this.config.personalDictionary.includes(word.toLowerCase())) return;
+
+    // Check if language is enabled
+    const lang = this.config.autoCorrectLanguage;
+    if (lang !== 'auto' && !this.config.autoCorrectPerLanguageEnabled[lang]) return;
+
+    // Fire the auto-correction callback
+    this.callbacks.onAutoCorrectWord?.({
+      element,
+      word: wordInfo.word,
+      startOffset: wordInfo.startOffset,
+      endOffset: wordInfo.endOffset,
+      language: lang,
+      isCapitalized: wordInfo.isCapitalized,
+      isAllCaps: wordInfo.isAllCaps,
+      contextBefore: wordInfo.contextBefore,
+      contextAfter: wordInfo.contextAfter,
+    });
+  }
+
+  private extractCompletedWord(
+    text: string,
+    caretOffset: number
+  ): { word: string; startOffset: number; endOffset: number; isCapitalized: boolean; isAllCaps: boolean; contextBefore: string; contextAfter: string } | null {
+    // Find the word boundary before the caret
+    let end = caretOffset;
+    while (end > 0 && /\s/.test(text[end - 1] ?? '')) end--; // Skip trailing whitespace
+    if (end === 0) return null;
+
+    let start = end;
+    while (start > 0 && !/\s/.test(text[start - 1] ?? '')) start--;
+
+    const word = text.slice(start, end);
+    if (word.length < this.config.autoCorrectMinWordLength || word.length > this.config.autoCorrectMaxWordLength) {
+      return null;
+    }
+
+    // Check if the trigger was space or Enter (the character after the word)
+    const nextChar = text[end];
+    if (nextChar !== ' ' && nextChar !== '\n') return null;
+
+    const firstChar = word[0] ?? '';
+    const rest = word.slice(1);
+    const isCapitalized = firstChar === firstChar.toUpperCase() && rest === rest.toLowerCase();
+    const isAllCaps = word === word.toUpperCase() && word.length > 1;
+
+    return {
+      word,
+      startOffset: start,
+      endOffset: end,
+      isCapitalized,
+      isAllCaps,
+      contextBefore: text.slice(Math.max(0, start - 20), start),
+      contextAfter: text.slice(end, Math.min(text.length, end + 20)),
+    };
+  }
+
+  private shouldSkipWord(word: string): boolean {
+    // Check ignore list
+    if (this.config.autoCorrectIgnoreList.includes(word.toLowerCase())) return true;
+
+    // Skip patterns
+    if (/^\d+$/.test(word)) return true; // Only digits
+    if (/^https?:\/\//.test(word)) return true; // URLs
+    if (/^[\w.-]+@[\w.-]+\.\w+$/.test(word)) return true; // Emails
+    if (/^#\w+$/.test(word)) return true; // Hashtags
+    if (/^@\w+$/.test(word)) return true; // Mentions
+    if (/^[\w/\\.-]+$/.test(word)) return true; // File paths
+    if (/^[A-Z]{2,}$/.test(word)) return true; // ALL-CAPS acronyms (2+ chars)
+    if (/^`.*`$/.test(word)) return true; // Inline code
+
+    return false;
+  }
+
+  // Timer map for auto-correction debouncing
+  private autoCorrectTimers: Map<EditableFieldElement, ReturnType<typeof setTimeout>> = new Map();
 }

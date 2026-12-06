@@ -24,7 +24,7 @@ describe('correction prompt', () => {
     const autoMessages = buildCorrectionMessages('Hello world', 'auto');
 
     expect(enMessages[0]?.content).toContain('English');
-    expect(autoMessages[0]?.content).toContain('English and French');
+    expect(autoMessages[0]?.content).toContain('Supported languages: English, Spanish, Chinese, Hindi, French, Arabic, Bengali, Portuguese, Russian, Urdu, Indonesian, German, Japanese, Marathi, Telugu, Turkish, Tamil, Vietnamese, Korean, Italian');
   });
 });
 

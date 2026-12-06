@@ -33,6 +33,65 @@ export interface ShadowSurface {
 
 let surfaceCount = 0;
 
+/**
+ * A shadow tree protects its *children*, but the host element still lives in
+ * the light DOM, so a hostile page can pad it, border it or change its font
+ * with `!important` and shift the whole surface. Inline declarations marked
+ * `!important` beat author `!important` rules, so the host's geometry and
+ * inherited typography are pinned here. Values the caller already set inline
+ * (position, size, z-index) are re-applied with the same priority afterwards.
+ */
+const HOST_RESETS: Record<string, string> = {
+  'box-sizing': 'border-box',
+  display: 'block',
+  margin: '0',
+  padding: '0',
+  border: '0',
+  'border-radius': '0',
+  background: 'transparent',
+  'box-shadow': 'none',
+  outline: '0',
+  'min-width': '0',
+  'min-height': '0',
+  'max-width': 'none',
+  'max-height': 'none',
+  float: 'none',
+  clear: 'none',
+  transform: 'none',
+  filter: 'none',
+  opacity: '1',
+  isolation: 'isolate',
+  'font-family': 'Inter, system-ui, -apple-system, sans-serif',
+  'font-size': '13px',
+  'font-style': 'normal',
+  'font-weight': '400',
+  'line-height': '1.5',
+  'letter-spacing': '0',
+  'text-align': 'left',
+  'text-transform': 'none',
+  'text-decoration': 'none',
+  color: 'initial',
+};
+
+function pinHostStyles(host: HTMLElement): void {
+  const style = host.style;
+  const inline: Array<[string, string]> = [];
+  for (let index = 0; index < style.length; index += 1) {
+    const property = style.item(index);
+    inline.push([property, style.getPropertyValue(property)]);
+  }
+
+  for (const [property, value] of Object.entries(HOST_RESETS)) {
+    if (!style.getPropertyValue(property)) {
+      style.setProperty(property, value, 'important');
+    }
+  }
+  for (const [property, value] of inline) {
+    style.setProperty(property, value, 'important');
+  }
+}
+
+
 function applyTheme(host: HTMLElement, theme: ThemePreference): void {
   if (theme === 'system') {
     host.removeAttribute('data-theme');
@@ -49,6 +108,7 @@ function applyTheme(host: HTMLElement, theme: ThemePreference): void {
  */
 export function createShadowSurface(options: ShadowSurfaceOptions = {}): ShadowSurface {
   const host = options.host ?? document.createElement('div');
+  pinHostStyles(host);
   host.setAttribute('data-local-writer', '');
   host.dataset.lwSurface = String(++surfaceCount);
   applyTheme(host, options.theme ?? 'system');

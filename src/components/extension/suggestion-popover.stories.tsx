@@ -49,16 +49,3 @@ export const Multi: Story = {
     </SuggestionPopover>
   ),
 };
-
-export const Empty: Story = {
-  render: () => (
-    <SuggestionPopover>
-      <div className="flex h-[120px] flex-col items-center justify-center gap-1 text-center">
-        <p className="text-sm font-medium text-foreground">Type something first</p>
-        <p className="text-12 text-muted-foreground">
-          Add a sentence to the field and try again.
-        </p>
-      </div>
-    </SuggestionPopover>
-  ),
-};

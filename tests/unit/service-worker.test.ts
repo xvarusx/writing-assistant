@@ -68,6 +68,20 @@ describe('createExtensionMessageProcessor', () => {
     }
   });
 
+  it('opens the email composer popup without navigating the page away', async () => {
+    const openComposerPopup = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const processor = createExtensionMessageProcessor({
+      getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
+      createClient: (config) => new OllamaClient(config),
+      openComposerPopup,
+    });
+
+    const response = await processor.processMessage({ type: 'OPEN_EMAIL_COMPOSER' }, undefined);
+
+    expect(response).toEqual({ ok: true, data: { opened: true } });
+    expect(openComposerPopup).toHaveBeenCalledTimes(1);
+  });
+
   it('routes CORRECT_TEXT and supports CANCEL_REQUEST for active requests', async () => {
     let resolveFetch: ((res: Response) => void) | undefined;
     const fetchMock = vi.fn<typeof fetch>((_url, init) => {
@@ -124,10 +138,10 @@ describe('createExtensionMessageProcessor', () => {
       return new Promise<Response>((resolve) => {
         setTimeout(() => {
           resolve(
-            new Response(
-              JSON.stringify({ model: 'qwen3:4b', message: { content } }),
-              { status: 200, headers: { 'Content-Type': 'application/json' } },
-            ),
+            new Response(JSON.stringify({ model: 'qwen3:4b', message: { content } }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
           );
         }, 5);
       });
@@ -158,7 +172,9 @@ describe('createExtensionMessageProcessor', () => {
     expect(translation.ok).toBe(true);
     expect(improvement.ok).toBe(true);
     if (translation.ok) {
-      expect((translation.data as { translatedText: string }).translatedText).toBe('Bonjour le monde');
+      expect((translation.data as { translatedText: string }).translatedText).toBe(
+        'Bonjour le monde',
+      );
     }
     if (improvement.ok) {
       expect((improvement.data as { improvedText: string }).improvedText).toBe('Hello, world!');

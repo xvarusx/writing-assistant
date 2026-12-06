@@ -1,4 +1,4 @@
-import type { ExtensionSettings, OllamaClientConfig } from './types.ts';
+import type { ExtensionSettings, OllamaClientConfig, TranslationSettings, AutoCorrectionSettings, LanguageCode } from './types.ts';
 
 export const DEFAULT_OLLAMA_ENDPOINT = 'http://127.0.0.1:11434';
 export const DEFAULT_MODEL = 'qwen3:4b';
@@ -9,6 +9,25 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 export const DEFAULT_KEEP_ALIVE = '5m';
 export const DEFAULT_DEBOUNCE_MS = 1500;
 export const DEFAULT_MIN_TEXT_LENGTH = 20;
+
+// Default translation settings - sourceLanguage='auto', targetLanguage=browser language (fallback: 'en')
+export const DEFAULT_TRANSLATION_SETTINGS: TranslationSettings = {
+  sourceLanguage: 'auto',
+  targetLanguage: 'en', // Will be overridden by browser language at runtime
+  recentlyUsedTargets: [],
+  perSiteOverrides: {},
+  showDetectedLanguage: true,
+};
+
+// Default auto-correction settings - enabled=false (opt-in)
+export const DEFAULT_AUTO_CORRECTION_SETTINGS: AutoCorrectionSettings = {
+  enabled: false,
+  ignoreList: [],
+  perSiteDisabled: {},
+  perLanguageEnabled: {} as Record<LanguageCode, boolean>,
+  showHighlight: true,
+  highlightDurationMs: 1000,
+};
 
 export const DEFAULT_OLLAMA_CONFIG: OllamaClientConfig = {
   endpoint: DEFAULT_OLLAMA_ENDPOINT,
@@ -26,7 +45,10 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   model: DEFAULT_MODEL,
   translationModel: DEFAULT_TRANSLATION_MODEL,
   defaultLanguage: 'auto',
-  supportedLanguages: ['en', 'fr'],
+  supportedLanguages: [
+    'en', 'es', 'zh', 'hi', 'fr', 'ar', 'bn', 'pt', 'ru', 'ur',
+    'id', 'de', 'ja', 'mr', 'te', 'tr', 'ta', 'vi', 'ko', 'it'
+  ],
   correctionMode: 'suggestion',
   debounceMs: DEFAULT_DEBOUNCE_MS,
   minTextLength: DEFAULT_MIN_TEXT_LENGTH,
@@ -38,4 +60,17 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   numCtx: DEFAULT_NUM_CTX,
   temperature: DEFAULT_TEMPERATURE,
   requestTimeoutMs: DEFAULT_TIMEOUT_MS,
+  // Live spelling settings
+  liveSpellingEnabled: true,
+  liveSpellingSiteOverrides: {},
+  // Webmail insertion settings
+  webmailInsertionEnabled: true,
+  webmailInsertionFallbackNotify: true,
+  // Translation settings
+  translationSettings: DEFAULT_TRANSLATION_SETTINGS,
+  // Auto-correction settings
+  autoCorrectionSettings: DEFAULT_AUTO_CORRECTION_SETTINGS,
+  // Quick Actions Menu settings
+  customPromptTemplates: [],
+  lastRewriteOption: 'improve_clarity',
 };

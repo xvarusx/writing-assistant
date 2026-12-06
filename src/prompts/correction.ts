@@ -1,5 +1,6 @@
 import { OllamaClientError } from '../shared/errors.ts';
 import type { SupportedLanguage } from '../shared/types.ts';
+import { getLanguageName, isValidLanguageCode } from '../shared/languages.ts';
 
 export interface OllamaChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -39,14 +40,14 @@ export const CORRECTION_RESPONSE_SCHEMA = {
 } as const;
 
 function getLanguageInstruction(language: SupportedLanguage): string {
-  switch (language) {
-    case 'en':
-      return 'Target language: English. Keep the text in English.';
-    case 'fr':
-      return 'Target language: French. Keep the text in French.';
-    case 'auto':
-      return 'Supported languages: English and French. Detect and preserve the original language.';
+  if (language === 'auto') {
+    return 'Supported languages: English, Spanish, Chinese, Hindi, French, Arabic, Bengali, Portuguese, Russian, Urdu, Indonesian, German, Japanese, Marathi, Telugu, Turkish, Tamil, Vietnamese, Korean, Italian. Detect and preserve the original language.';
   }
+  if (isValidLanguageCode(language)) {
+    const langName = getLanguageName(language);
+    return `Target language: ${langName}. Keep the text in ${langName}.`;
+  }
+  return 'Target language: English. Keep the text in English.';
 }
 
 export function buildCorrectionMessages(

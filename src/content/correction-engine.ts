@@ -1,4 +1,5 @@
 import { DEFAULT_DEBOUNCE_MS, DEFAULT_MIN_TEXT_LENGTH, DEFAULT_MODEL } from '../shared/default.ts';
+import { preservesProtectedTokens } from '../shared/dictionary.ts';
 import { serializeError } from '../shared/errors.ts';
 import type {
   CancelRequestResponse,
@@ -7,6 +8,7 @@ import type {
   TransformationResult,
   TransformAction,
 } from '../shared/messages.ts';
+import { nextRequestId } from '../shared/request-id.ts';
 import { getChromeApi } from '../shared/storage.ts';
 import type {
   CorrectionMode,
@@ -22,11 +24,12 @@ import {
 } from './cursor-manager.ts';
 import {
   extractFieldText,
+  isDomainExcluded,
   isEligibleField,
   isTextEligible,
   type EditableFieldElement,
 } from './field-detector.ts';
-import { writeFieldText } from './field-text.ts';
+import { writeFieldText, replaceWordAtCaret, buildFieldTextModel, domPointFromOffset } from './field-text.ts';
 import { InputObserver } from './input-observer.ts';
 
 export interface CorrectionEngine {
@@ -66,6 +69,25 @@ export interface CorrectionTransport {
     language?: SupportedLanguage;
     model?: string;
   }): Promise<TransformationResult>;
+  // Auto-correction
+  requestAutoCorrection?(params: {
+    requestId: number;
+    word: string;
+    startOffset: number;
+    endOffset: number;
+    language: string;
+    isCapitalized: boolean;
+    isAllCaps: boolean;
+    contextBefore: string;
+    contextAfter: string;
+    model?: string;
+  }): Promise<{
+    correctedText: string;
+    changed: boolean;
+    confidence: number;
+    model: string;
+    durationMs: number;
+  }>;
 }
 
 export interface CorrectionEngineConfig {
@@ -78,7 +100,19 @@ export interface CorrectionEngineConfig {
   hostname: string;
   excludedDomains: readonly string[];
   excludedSelectors: readonly string[];
+  personalDictionary: readonly string[];
   maxUndoEntries: number;
+  // Auto-correction settings
+  autoCorrectEnabled: boolean;
+  autoCorrectDebounceMs: number;
+  autoCorrectMinWordLength: number;
+  autoCorrectMaxWordLength: number;
+  autoCorrectLanguage: string;
+  autoCorrectIgnoreList: readonly string[];
+  autoCorrectPerLanguageEnabled: Record<string, boolean>;
+  autoCorrectPerSiteDisabled: Record<string, boolean>;
+  autoCorrectShowHighlight: boolean;
+  highlightDurationMs: number;
 }
 
 export interface CorrectionEngineCallbacks {
@@ -108,6 +142,35 @@ export interface CorrectionEngineCallbacks {
     canUndo: boolean;
   }) => void;
   onCorrectionUndone?: (event: { element: EditableFieldElement; restoredText: string }) => void;
+  // Auto-correction callbacks
+  onAutoCorrectWord?: (event: {
+    element: EditableFieldElement;
+    word: string;
+    startOffset: number;
+    endOffset: number;
+    language: string;
+    isCapitalized: boolean;
+    isAllCaps: boolean;
+    contextBefore: string;
+    contextAfter: string;
+  }) => void;
+  onAutoCorrectionApplied?: (event: {
+    element: EditableFieldElement;
+    originalWord: string;
+    correctedWord: string;
+    startOffset: number;
+    endOffset: number;
+    language: string;
+    confidence: number;
+    canUndo: boolean;
+  }) => void;
+  onAutoCorrectionUndone?: (event: {
+    element: EditableFieldElement;
+    originalWord: string;
+    restoredWord: string;
+    startOffset: number;
+    endOffset: number;
+  }) => void;
 }
 
 export interface WritingCorrectionEngineOptions
@@ -210,14 +273,65 @@ export class ChromeRuntimeCorrectionTransport implements CorrectionTransport {
     }
     return response.data;
   }
-}
 
-/**
- * Monotonically increasing request identifier. A plain integer is used so that
- * the value matches the canonical runtime contract and `data-model.md`.
- */
-function createRequestId(counter: number): number {
-  return counter;
+  async requestAutoCorrection(params: {
+    requestId: number;
+    word: string;
+    startOffset: number;
+    endOffset: number;
+    language: string;
+    isCapitalized: boolean;
+    isAllCaps: boolean;
+    contextBefore: string;
+    contextAfter: string;
+    model?: string;
+  }): Promise<{
+    correctedText: string;
+    changed: boolean;
+    confidence: number;
+    model: string;
+    durationMs: number;
+  }> {
+    const chromeApi = getChromeApi();
+    if (!chromeApi?.runtime.sendMessage) {
+      throw new Error('Chrome runtime messaging is unavailable.');
+    }
+
+    const payload = {
+      type: 'CORRECT_WORD' as const,
+      requestId: params.requestId,
+      word: {
+        text: params.word,
+        startOffset: params.startOffset,
+        endOffset: params.endOffset,
+        language: params.language,
+        isCapitalized: params.isCapitalized,
+        isAllCaps: params.isAllCaps,
+        contextBefore: params.contextBefore,
+        contextAfter: params.contextAfter,
+      },
+      model: params.model,
+    };
+
+    const response = await chromeApi.runtime.sendMessage<typeof payload, {
+      ok: boolean;
+      data?: {
+        correctedText: string;
+        changed: boolean;
+        confidence: number;
+        model: string;
+        durationMs: number;
+      };
+      error?: { code: string; message: string; retryable: boolean };
+    }>(payload);
+
+    if (!response.ok) {
+      throw Object.assign(new Error(response.error?.message ?? 'Auto-correction failed'), { 
+        serializedError: response.error 
+      });
+    }
+    return response.data!;
+  }
 }
 
 export class WritingCorrectionEngine implements CorrectionEngine {
@@ -225,8 +339,12 @@ export class WritingCorrectionEngine implements CorrectionEngine {
   private readonly callbacks: CorrectionEngineCallbacks;
   private readonly observer: InputObserver;
   private readonly fieldStates = new WeakMap<EditableFieldElement, FieldCorrectionState>();
+  private readonly suppressedWords = new Set<string>();
+  private readonly lastAutoCorrection = new WeakMap<
+    EditableFieldElement,
+    { originalWord: string; correctedWord: string }
+  >();
   private config: CorrectionEngineConfig;
-  private requestCounter = 0;
 
   constructor(options: WritingCorrectionEngineOptions = {}) {
     this.transport = options.transport ?? new ChromeRuntimeCorrectionTransport();
@@ -238,6 +356,9 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       ...(options.onSuggestionCleared ? { onSuggestionCleared: options.onSuggestionCleared } : {}),
       ...(options.onCorrectionApplied ? { onCorrectionApplied: options.onCorrectionApplied } : {}),
       ...(options.onCorrectionUndone ? { onCorrectionUndone: options.onCorrectionUndone } : {}),
+      ...(options.onAutoCorrectWord ? { onAutoCorrectWord: options.onAutoCorrectWord } : {}),
+      ...(options.onAutoCorrectionApplied ? { onAutoCorrectionApplied: options.onAutoCorrectionApplied } : {}),
+      ...(options.onAutoCorrectionUndone ? { onAutoCorrectionUndone: options.onAutoCorrectionUndone } : {}),
     };
     this.config = {
       enabled: options.enabled ?? true,
@@ -249,7 +370,19 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       hostname: options.hostname ?? (typeof location !== 'undefined' ? location.hostname : ''),
       excludedDomains: options.excludedDomains ?? [],
       excludedSelectors: options.excludedSelectors ?? [],
+      personalDictionary: options.personalDictionary ?? [],
       maxUndoEntries: options.maxUndoEntries ?? 20,
+      // Auto-correction settings
+      autoCorrectEnabled: options.autoCorrectEnabled ?? false,
+      autoCorrectDebounceMs: options.autoCorrectDebounceMs ?? 50,
+      autoCorrectMinWordLength: options.autoCorrectMinWordLength ?? 2,
+      autoCorrectMaxWordLength: options.autoCorrectMaxWordLength ?? 50,
+      autoCorrectLanguage: options.autoCorrectLanguage ?? 'auto',
+      autoCorrectIgnoreList: options.autoCorrectIgnoreList ?? [],
+      autoCorrectPerLanguageEnabled: options.autoCorrectPerLanguageEnabled ?? {},
+      autoCorrectPerSiteDisabled: options.autoCorrectPerSiteDisabled ?? {},
+      autoCorrectShowHighlight: options.autoCorrectShowHighlight ?? true,
+      highlightDurationMs: options.highlightDurationMs ?? 1000,
     };
 
     this.observer = new InputObserver({
@@ -260,6 +393,16 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       hostname: this.config.hostname,
       excludedDomains: this.config.excludedDomains,
       excludedSelectors: this.config.excludedSelectors,
+      // Auto-correction config
+      autoCorrectEnabled: this.config.autoCorrectEnabled,
+      autoCorrectDebounceMs: this.config.autoCorrectDebounceMs,
+      autoCorrectMinWordLength: this.config.autoCorrectMinWordLength,
+      autoCorrectMaxWordLength: this.config.autoCorrectMaxWordLength,
+      autoCorrectLanguage: this.config.autoCorrectLanguage,
+      autoCorrectIgnoreList: this.config.autoCorrectIgnoreList,
+      autoCorrectPerLanguageEnabled: this.config.autoCorrectPerLanguageEnabled,
+      autoCorrectPerSiteDisabled: this.config.autoCorrectPerSiteDisabled,
+      personalDictionary: this.config.personalDictionary,
       onInputActivity: (element) => {
         this.handleUserInputActivity(element);
       },
@@ -268,6 +411,13 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       },
       onFieldRemoved: (element) => {
         this.cancelCorrection(element);
+      },
+      // Auto-correction callback
+      onAutoCorrectWord: (event) => {
+        this.handleAutoCorrectWord(event);
+      },
+      onHistoryUndo: (element) => {
+        this.handleHistoryUndo(element);
       },
     });
   }
@@ -295,9 +445,22 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       hostname: this.config.hostname,
       excludedDomains: this.config.excludedDomains,
       excludedSelectors: this.config.excludedSelectors,
+      // Auto-correction config
+      autoCorrectEnabled: this.config.autoCorrectEnabled,
+      autoCorrectDebounceMs: this.config.autoCorrectDebounceMs,
+      autoCorrectMinWordLength: this.config.autoCorrectMinWordLength,
+      autoCorrectMaxWordLength: this.config.autoCorrectMaxWordLength,
+      autoCorrectLanguage: this.config.autoCorrectLanguage,
+      autoCorrectIgnoreList: this.config.autoCorrectIgnoreList,
+      autoCorrectPerLanguageEnabled: this.config.autoCorrectPerLanguageEnabled,
+      autoCorrectPerSiteDisabled: this.config.autoCorrectPerSiteDisabled,
+      personalDictionary: this.config.personalDictionary,
     });
 
-    if (!this.config.enabled) {
+    if (
+      !this.config.enabled ||
+      isDomainExcluded(this.config.hostname, this.config.excludedDomains)
+    ) {
       for (const element of this.observer.getObservedFields()) {
         this.cancelCorrection(element);
       }
@@ -343,8 +506,7 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       void this.transport.cancelCorrection(obsoleteId);
     }
 
-    this.requestCounter += 1;
-    const requestId = createRequestId(this.requestCounter);
+    const requestId = nextRequestId();
     state.activeRequestId = requestId;
     state.activeSnapshot = currentText;
 
@@ -480,8 +642,7 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       void this.transport.cancelCorrection(state.activeTransformationId);
     }
 
-    this.requestCounter += 1;
-    const requestId = createRequestId(this.requestCounter);
+    const requestId = nextRequestId();
     state.activeTransformationId = requestId;
     this.callbacks.onStatusChange?.({ element, status: 'loading' });
 
@@ -666,6 +827,235 @@ export class WritingCorrectionEngine implements CorrectionEngine {
     return true;
   }
 
+  private async executeCorrection(
+    element: EditableFieldElement,
+    state: FieldCorrectionState,
+    requestId: number,
+    snapshot: string,
+  ): Promise<void> {
+    try {
+      const result = await this.transport.requestCorrection({
+        requestId,
+        text: snapshot,
+        language: this.config.language,
+        model: this.config.model,
+      });
+
+      // Race-condition protection: verify request ID AND live field snapshot before proceeding.
+      if (state.activeRequestId !== requestId || state.activeSnapshot !== snapshot) {
+        return;
+      }
+
+      state.activeRequestId = null;
+      state.activeSnapshot = null;
+
+      if (
+        !element.isConnected ||
+        !isEligibleField(element, { excludedSelectors: this.config.excludedSelectors })
+      ) {
+        this.callbacks.onStatusChange?.({ element, status: 'idle' });
+        return;
+      }
+
+      const liveText = extractFieldText(element);
+      if (liveText !== snapshot) {
+        this.callbacks.onStatusChange?.({ element, status: 'idle' });
+        return;
+      }
+
+      this.callbacks.onStatusChange?.({ element, status: 'idle' });
+
+      if (!result.changed || result.correctedText === snapshot) {
+        state.lastProcessedText = snapshot;
+        return;
+      }
+
+      if (
+        !preservesProtectedTokens(snapshot, result.correctedText, this.config.personalDictionary)
+      ) {
+        state.lastProcessedText = snapshot;
+        return;
+      }
+
+      if (this.config.mode === 'automatic') {
+        const applied = this.applyCorrection(element, snapshot, result.correctedText);
+        if (applied) {
+          this.callbacks.onCorrectionApplied?.({
+            element,
+            originalText: snapshot,
+            correctedText: result.correctedText,
+            canUndo: state.undoStack.length > 0,
+          });
+        }
+        return;
+      }
+
+      const suggestion: PendingSuggestion = {
+        requestId,
+        originalText: snapshot,
+        correctedText: result.correctedText,
+        model: result.model,
+        createdAt: Date.now(),
+      };
+      state.pendingSuggestion = suggestion;
+      this.callbacks.onSuggestionAvailable?.({ element, suggestion });
+    } catch (error) {
+      if (state.activeRequestId !== requestId) {
+        return;
+      }
+
+      state.activeRequestId = null;
+      state.activeSnapshot = null;
+
+      const serialized = extractSerializedError(error);
+      if (serialized.code === 'ABORTED') {
+        this.callbacks.onStatusChange?.({ element, status: 'idle' });
+        return;
+      }
+
+      this.callbacks.onStatusChange?.({ element, status: 'error', error: serialized });
+    }
+  }
+  
+  // ========== Auto-correction methods ==========
+
+  private handleAutoCorrectWord(event: {
+    element: EditableFieldElement;
+    word: string;
+    startOffset: number;
+    endOffset: number;
+    language: string;
+    isCapitalized: boolean;
+    isAllCaps: boolean;
+    contextBefore: string;
+    contextAfter: string;
+  }): void {
+    const { element } = event;
+    
+    // Check if auto-correction is enabled
+    if (!this.config.autoCorrectEnabled) return;
+
+    // A word the user undid must never be corrected again in this session.
+    if (this.suppressedWords.has(event.word.toLowerCase())) return;
+    
+    // Check if element is eligible
+    if (!isEligibleField(element, { excludedSelectors: this.config.excludedSelectors })) return;
+    
+    // Skip if already applying correction
+    const state = this.getOrCreateState(element);
+    if (state.isApplyingCorrection) return;
+
+    // Request auto-correction from transport
+    if (!this.transport.requestAutoCorrection) return;
+
+    const requestId = nextRequestId();
+    void this.transport
+      .requestAutoCorrection({
+        requestId,
+        word: event.word,
+        startOffset: event.startOffset,
+        endOffset: event.endOffset,
+        language: event.language,
+        isCapitalized: event.isCapitalized,
+        isAllCaps: event.isAllCaps,
+        contextBefore: event.contextBefore,
+        contextAfter: event.contextAfter,
+        model: this.config.model,
+      })
+      .then((result) => {
+        if (!result.changed || result.confidence < 0.7) return;
+        if (!element.isConnected) return;
+
+        const liveText = extractFieldText(element);
+        if (liveText.slice(event.startOffset, event.endOffset) !== event.word) {
+          return; // Field changed while the request was in flight.
+        }
+
+        state.isApplyingCorrection = true;
+        let applied = false;
+        try {
+          this.observer.runWithoutInputTracking(element, () => {
+            applied = replaceWordAtCaret(
+              element,
+              event.startOffset,
+              event.endOffset,
+              result.correctedText,
+              event.word,
+            );
+          });
+        } finally {
+          state.isApplyingCorrection = false;
+        }
+
+        if (!applied) return;
+
+        this.lastAutoCorrection.set(element, {
+          originalWord: event.word,
+          correctedWord: result.correctedText,
+        });
+
+        this.showAutoCorrectionHighlight(
+          element,
+          event.startOffset,
+          event.startOffset + result.correctedText.length,
+        );
+
+        this.callbacks.onAutoCorrectionApplied?.({
+          element,
+          originalWord: event.word,
+          correctedWord: result.correctedText,
+          startOffset: event.startOffset,
+          endOffset: event.startOffset + result.correctedText.length,
+          language: event.language,
+          confidence: result.confidence,
+          canUndo: true,
+        });
+      })
+      .catch(() => {
+        // Silently ignore auto-correction errors; typing must never be blocked.
+      });
+  }
+
+  private handleHistoryUndo(element: EditableFieldElement): void {
+    const last = this.lastAutoCorrection.get(element);
+    if (!last) return;
+    this.suppressedWords.add(last.originalWord.toLowerCase());
+    this.lastAutoCorrection.delete(element);
+  }
+
+  private showAutoCorrectionHighlight(
+    element: EditableFieldElement,
+    startOffset: number,
+    endOffset: number,
+  ): void {
+    if (!this.config.autoCorrectShowHighlight) return;
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+      return;
+    }
+    if (typeof CSS === 'undefined' || typeof Highlight === 'undefined') return;
+
+    const model = buildFieldTextModel(element);
+    const start = domPointFromOffset(model, startOffset);
+    const end = domPointFromOffset(model, endOffset);
+    if (!start || !end) return;
+
+    const range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+
+    const name = 'wa-auto-correction';
+    const highlight = new Highlight(range);
+    CSS.highlights.set(name, highlight);
+
+    window.setTimeout(() => {
+      if (CSS.highlights.get(name) === highlight) {
+        CSS.highlights.delete(name);
+      }
+    }, this.config.highlightDurationMs);
+  }
+
+  // ========== Original methods continue ==========
+
   getPendingSuggestion(element: HTMLElement): PendingSuggestion | null {
     return this.fieldStates.get(element)?.pendingSuggestion ?? null;
   }
@@ -724,90 +1114,8 @@ export class WritingCorrectionEngine implements CorrectionEngine {
       this.callbacks.onSuggestionCleared?.(element, 'user-edited');
     }
   }
-
-  private async executeCorrection(
-    element: EditableFieldElement,
-    state: FieldCorrectionState,
-    requestId: number,
-    snapshot: string,
-  ): Promise<void> {
-    try {
-      const result = await this.transport.requestCorrection({
-        requestId,
-        text: snapshot,
-        language: this.config.language,
-        model: this.config.model,
-      });
-
-      // Race-condition protection: verify request ID AND live field snapshot before proceeding.
-      if (state.activeRequestId !== requestId || state.activeSnapshot !== snapshot) {
-        return;
-      }
-
-      state.activeRequestId = null;
-      state.activeSnapshot = null;
-
-      if (
-        !element.isConnected ||
-        !isEligibleField(element, { excludedSelectors: this.config.excludedSelectors })
-      ) {
-        this.callbacks.onStatusChange?.({ element, status: 'idle' });
-        return;
-      }
-
-      const liveText = extractFieldText(element);
-      if (liveText !== snapshot) {
-        this.callbacks.onStatusChange?.({ element, status: 'idle' });
-        return;
-      }
-
-      this.callbacks.onStatusChange?.({ element, status: 'idle' });
-
-      if (!result.changed || result.correctedText === snapshot) {
-        state.lastProcessedText = snapshot;
-        return;
-      }
-
-      if (this.config.mode === 'automatic') {
-        const applied = this.applyCorrection(element, snapshot, result.correctedText);
-        if (applied) {
-          this.callbacks.onCorrectionApplied?.({
-            element,
-            originalText: snapshot,
-            correctedText: result.correctedText,
-            canUndo: state.undoStack.length > 0,
-          });
-        }
-        return;
-      }
-
-      const suggestion: PendingSuggestion = {
-        requestId,
-        originalText: snapshot,
-        correctedText: result.correctedText,
-        model: result.model,
-        createdAt: Date.now(),
-      };
-      state.pendingSuggestion = suggestion;
-      this.callbacks.onSuggestionAvailable?.({ element, suggestion });
-    } catch (error) {
-      if (state.activeRequestId !== requestId) {
-        return;
-      }
-
-      state.activeRequestId = null;
-      state.activeSnapshot = null;
-
-      const serialized = extractSerializedError(error);
-      if (serialized.code === 'ABORTED') {
-        this.callbacks.onStatusChange?.({ element, status: 'idle' });
-        return;
-      }
-
-      this.callbacks.onStatusChange?.({ element, status: 'error', error: serialized });
-    }
-  }
 }
+// ========== End of WritingCorrectionEngine class ==========
 
 function extractSerializedError(error: unknown): SerializedError {
   if (

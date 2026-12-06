@@ -14,7 +14,7 @@ const SuggestionPopover = React.forwardRef<HTMLDivElement, SuggestionPopoverProp
     <div
       ref={ref}
       className={cn(
-        'flex w-[360px] flex-col gap-2 rounded-xl ring-1 ring-inset ring-border bg-popover p-3 text-popover-foreground',
+        'flex w-[360px] max-w-full flex-col gap-3 rounded-xl bg-popover p-4 text-popover-foreground ring-1 ring-inset ring-border',
         className,
       )}
       {...props}

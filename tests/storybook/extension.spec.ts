@@ -170,15 +170,15 @@ test.describe('Extension / Hook Chip', () => {
 });
 
 test.describe('Extension / Suggestion Card', () => {
-  test('is 336 wide with 16px padding and the translation tone', async ({ page }) => {
+  test('is 336 wide with 20px padding and the translation tone', async ({ page }) => {
     await openStory(page, 'extension-suggestion-card--translation');
     const card = await read(page, '[class*="w-[336px]"]');
     expect(card.width).toBe(336);
     expect(card.borderRadius).toBe('10px');
     expect(card.boxShadow).toContain('rgb(229, 229, 229)');
     expect(card.boxShadow).toContain('inset');
-    expect(card.paddingLeft).toBe('16px');
-    expect(card.paddingTop).toBe('16px');
+    expect(card.paddingLeft).toBe('20px');
+    expect(card.paddingTop).toBe('20px');
 
     const kind = await readText(page, 'Translation to English');
     expect(kind.fontSize).toBe('12px');
@@ -234,13 +234,13 @@ test.describe('Extension / Suggestion Card', () => {
 });
 
 test.describe('Extension / Suggestion Popover', () => {
-  test('is 360 wide with 12px padding and two stacked cards', async ({ page }) => {
+  test('is 360 wide with 16px padding and two stacked cards', async ({ page }) => {
     await openStory(page, 'extension-suggestion-popover--multi');
     const popover = await read(page, '[class*="w-[360px]"]');
     expect(popover.width).toBe(360);
     expect(popover.borderRadius).toBe('12px');
-    expect(popover.paddingLeft).toBe('12px');
-    expect(popover.paddingTop).toBe('12px');
+    expect(popover.paddingLeft).toBe('16px');
+    expect(popover.paddingTop).toBe('16px');
     const cards = await page.evaluate(() => {
       const roots = (window as unknown as { __LW_SHADOW_ROOTS__?: ShadowRoot[] })
         .__LW_SHADOW_ROOTS__ ?? [];
