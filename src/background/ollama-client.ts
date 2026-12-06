@@ -140,14 +140,14 @@ interface OllamaChatResponse {
 export function normalizeEndpoint(rawEndpoint: string): string {
   const trimmed = rawEndpoint.trim();
   if (trimmed.length === 0) {
-    throw new OllamaClientError('INVALID_ENDPOINT', 'Ollama endpoint cannot be empty.');
+    throw new OllamaClientError('INVALID_ENDPOINT', 'Inference endpoint cannot be empty.');
   }
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch (cause) {
-    throw new OllamaClientError('INVALID_ENDPOINT', `Invalid Ollama endpoint URL: ${trimmed}`, {
+    throw new OllamaClientError('INVALID_ENDPOINT', `Invalid inference endpoint URL: ${trimmed}`, {
       cause,
     });
   }
@@ -155,7 +155,7 @@ export function normalizeEndpoint(rawEndpoint: string): string {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new OllamaClientError(
       'INVALID_ENDPOINT',
-      `Unsupported Ollama endpoint protocol "${parsed.protocol}". Expected http: or https:.`,
+      `Unsupported inference endpoint protocol "${parsed.protocol}". Expected http: or https:.`,
     );
   }
 
@@ -185,7 +185,7 @@ function createRequestSignal(
 
   const timer = setTimeout(() => {
     timedOut = true;
-    controller.abort(new DOMException('Ollama request timed out', 'TimeoutError'));
+    controller.abort(new DOMException('Inference request timed out', 'TimeoutError'));
   }, timeoutMs);
 
   const onExternalAbort = (): void => {
@@ -298,7 +298,7 @@ export class OllamaClient {
 
     const model = input.model?.trim() || this.config.model;
     if (model.length === 0) {
-      throw new OllamaClientError('MODEL_NOT_FOUND', 'No Ollama model configured.');
+      throw new OllamaClientError('MODEL_NOT_FOUND', 'No model configured for the selected inference backend.');
     }
 
     const messages: OllamaChatMessage[] = buildCorrectionMessages(
@@ -339,7 +339,7 @@ export class OllamaClient {
     if (typeof rawContent !== 'string') {
       throw new OllamaClientError(
         'INVALID_RESPONSE',
-        'Ollama /api/chat response did not include message.content.',
+        'The selected inference backend response did not include message content.',
         { retryable: true },
       );
     }
@@ -1100,7 +1100,7 @@ export class OllamaClient {
     if (response.status === 404) {
       return new OllamaClientError(
         'MODEL_NOT_FOUND',
-        errorDetail || 'Requested Ollama endpoint or model was not found (HTTP 404).',
+        errorDetail || 'The requested inference endpoint or model was not found (HTTP 404).',
         { retryable: false, status: 404 },
       );
     }
@@ -1109,7 +1109,7 @@ export class OllamaClient {
     const detailSuffix = errorDetail.length > 0 ? `: ${errorDetail}` : '';
     return new OllamaClientError(
       'HTTP_ERROR',
-      `Ollama request failed with HTTP ${String(response.status)}${detailSuffix}`,
+      `Inference backend request failed with HTTP ${String(response.status)}${detailSuffix}`,
       { retryable, status: response.status },
     );
   }
