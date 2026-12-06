@@ -188,27 +188,26 @@ function errorPresentation(
 ): ErrorPresentation {
   if (error?.code === 'INVALID_INPUT') {
     return {
-      title: retryState === 'failed' ? "Still can't detect" : 'Language not detected',
-      body:
-        retryState === 'failed'
-          ? "That didn't work. Choose a language below, or add a few more words and try again."
-          : "Couldn't detect the language. Try typing a longer sentence or choose a language manually.",
+      title: retryState === 'failed' ? 'Language detection failed' : 'Could not detect language',
+      body: retryState === 'failed'
+        ? 'Try adding a longer sample of text, then retry.'
+        : 'Local Writer detects the language automatically. Try typing a longer sentence and retry.',
       tone: 'warning',
-      showLanguage: true,
+      showLanguage: false,
     };
   }
 
   switch (error?.code) {
     case 'ORIGIN_FORBIDDEN':
       return {
-        title: 'Ollama blocked this page',
+        title: 'Local server blocked the extension',
         body: errorMessage(error),
         tone: 'destructive',
         showLanguage: false,
       };
     case 'CONNECTION_FAILED':
       return {
-        title: 'Ollama is offline',
+        title: 'Local model server is offline',
         body: errorMessage(error),
         tone: 'destructive',
         showLanguage: false,
