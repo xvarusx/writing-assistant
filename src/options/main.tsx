@@ -266,6 +266,22 @@ function OptionsApp(): React.JSX.Element {
     await draftController.save();
   };
 
+  const testBackend = async (): Promise<void> => {
+    await save();
+    for (let attempt = 0; attempt < 100 && draftController.getState().saving; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    }
+    const latest = draftController.getState();
+    if (latest.error !== null || latest.dirty || latest.saving) {
+      setConnection({
+        connected: false,
+        value: latest.error ?? 'Save settings before testing the backend.',
+      });
+      return;
+    }
+    await checkConnection(draft.ollamaEndpoint.trim() || undefined);
+  };
+
   const addDomain = (): void => {
     const value = normalizeDomainEntry(domain);
     if (value === null || draft.excludedDomains.includes(value)) {
@@ -580,12 +596,7 @@ function OptionsApp(): React.JSX.Element {
               <Button
                 variant="secondary"
                 onClick={() => {
-                  void (async () => {
-                    await save();
-                    if (draftController.getState().error === null) {
-                      await checkConnection(draft.ollamaEndpoint.trim() || undefined);
-                    }
-                  })();
+                  void testBackend();
                 }}
               >
                 <Play aria-hidden="true" />
