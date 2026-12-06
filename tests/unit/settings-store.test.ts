@@ -77,6 +77,18 @@ describe('background settings store', () => {
     vi.unstubAllGlobals();
   });
 
+  it('persists the selected model provider in sync settings', () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      modelProvider: 'llama.cpp' as const,
+      ollamaEndpoint: 'http://127.0.0.1:8080/v1',
+    };
+    const split = splitSettings(settings);
+
+    expect(split.sync.modelProvider).toBe('llama.cpp');
+    expect(split.sync.ollamaEndpoint).toBe('http://127.0.0.1:8080/v1');
+  });
+
   it('reads the split sync and local areas and re-joins autoCorrectionSettings', async () => {
     const split = splitSettings(DEFAULT_SETTINGS);
     syncArea.data['settings.sync'] = {
