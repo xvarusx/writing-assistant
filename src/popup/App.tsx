@@ -221,7 +221,7 @@ function StatusPanel(): React.JSX.Element {
               },
             });
           } else if (entry) {
-            void updateSettings({ [entry.key]: value } as Partial<ExtensionSettings>);
+            void updateSettings({ [entry.key]: value });
           }
         }}
         onOpenSites={() => {
