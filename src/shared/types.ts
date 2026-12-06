@@ -24,6 +24,8 @@ export type SupportedLanguage = 'auto' | LanguageCode;
 
 export type CorrectionMode = 'suggestion' | 'automatic';
 
+export type ModelProvider = 'ollama' | 'vllm' | 'lm-studio' | 'llama.cpp';
+
 export type ErrorCode =
   | 'INVALID_ENDPOINT'
   | 'INVALID_INPUT'
@@ -92,6 +94,7 @@ export interface AutoCorrectionSettings {
 
 export interface OllamaClientConfig {
   endpoint: string;
+  provider?: ModelProvider;
   model: string;
   temperature: number;
   numCtx: number;
@@ -260,6 +263,7 @@ export interface SavedPromptTemplate {
 export interface ExtensionSettings {
   enabled: boolean;
   ollamaEndpoint: string;
+  modelProvider?: ModelProvider;
   model: string;
   translationModel: string;
   defaultLanguage: SupportedLanguage;
