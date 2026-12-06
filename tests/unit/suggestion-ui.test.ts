@@ -160,7 +160,7 @@ describe('SuggestionUI (Shadow DOM component)', () => {
       retryable: true,
     });
 
-    expect(getShadow().textContent).toContain('CORS 403');
+    expect(getShadow().textContent).toContain('rejected this extension origin');
 
     const retryButton = findButton('Retry');
     expect(retryButton).toBeDefined();
@@ -452,7 +452,7 @@ describe('SuggestionUI dual suggestions panel (icon feature)', () => {
       retryable: true,
     });
 
-    expect(getShadow().textContent).toContain('Ollama');
+    expect(getShadow().textContent).toContain('local inference server');
 
     findButton('Retry')?.click();
     expect(onRetrySuggestions).toHaveBeenCalledWith(textarea);
@@ -468,14 +468,14 @@ describe('SuggestionUI dual suggestions panel (icon feature)', () => {
     expect(getShadow().querySelectorAll('[aria-label="Generating suggestion"]')).toHaveLength(2);
   });
 
-  it('shows actionable ollama serve guidance for connection failures', () => {
+  it('shows provider-neutral setup guidance for connection failures', () => {
     ui.showError(textarea, {
       code: 'CONNECTION_FAILED',
       message: 'Cannot reach local Ollama on 127.0.0.1:11434',
       retryable: true,
     });
 
-    expect(getShadow().textContent).toContain('ollama serve');
+    expect(getShadow().textContent).toContain('Start it and verify the endpoint in Model settings.');
   });
 
   it('exposes fix spelling and draft email under More actions', () => {
@@ -507,7 +507,7 @@ describe('SuggestionUI dual suggestions panel (icon feature)', () => {
     expect(getShadow().textContent).toContain('text changed');
   });
 
-  it('renders one accessible language error card with close button and selector', () => {
+  it('renders one accessible automatic language-detection error card without a manual selector', () => {
     ui.showError(textarea, {
       code: 'INVALID_INPUT',
       message:
@@ -521,44 +521,32 @@ describe('SuggestionUI dual suggestions panel (icon feature)', () => {
     expect(getShadow().querySelectorAll('[data-slot="error-arrow"]')).toHaveLength(1);
 
     const text = getShadow().textContent;
-    expect(text).toContain('Language not detected');
-    expect(text).toContain("Couldn't detect the language");
-    expect(text).toContain('choose a language manually');
+    expect(text).toContain('Could not detect language');
+    expect(text).toContain('detects the language automatically');
+    expect(text).toContain('longer sentence');
     expect(text).not.toContain('Assistant error');
 
     const closeButton = getShadow().querySelector<HTMLButtonElement>('button[aria-label="Close"]');
     expect(closeButton).not.toBeNull();
     expect(ui.isOpen()).toBe(true);
 
-    const select = getShadow().querySelector<HTMLSelectElement>('#lwa-error-language');
-    expect(select).not.toBeNull();
-    expect(Array.from(select?.options ?? []).map((option) => option.value)).toEqual([
-      '',
-      'en',
-      'fr',
-    ]);
+    expect(getShadow().querySelector('#lwa-error-language')).toBeNull();
 
     closeButton?.click();
     expect(onDismiss).toHaveBeenCalledWith(textarea);
     expect(ui.isOpen()).toBe(false);
   });
 
-  it('passes the manually selected language to the retry callback', () => {
+  it('keeps language detection automatic when retrying', () => {
     ui.showError(textarea, {
       code: 'INVALID_INPUT',
       message: "Couldn't detect the language.",
       retryable: true,
     });
 
-    const select = getShadow().querySelector<HTMLSelectElement>('#lwa-error-language');
-    expect(select).not.toBeNull();
-    if (select) {
-      select.value = 'fr';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-
+    expect(getShadow().querySelector('#lwa-error-language')).toBeNull();
     findButton('Retry')?.click();
-    expect(onRetrySuggestions).toHaveBeenCalledWith(textarea, 'fr');
+    expect(onRetrySuggestions).toHaveBeenCalledWith(textarea);
   });
 
   it('shows a spinner and disables Retry while a retry is in flight', () => {
@@ -591,9 +579,9 @@ describe('SuggestionUI dual suggestions panel (icon feature)', () => {
     findButton('Retry')?.click();
 
     const text = getShadow().textContent;
-    expect(text).toContain("Still can't detect");
-    expect(text).toContain("That didn't work");
-    expect(text).not.toContain("Couldn't detect the language. Try typing");
+    expect(text).toContain('Language detection failed');
+    expect(text).toContain('longer sample of text');
+    expect(text).not.toContain('choose a language manually');
   });
 });
 
